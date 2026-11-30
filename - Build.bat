@@ -25,7 +25,7 @@ set "BUNDLE_BINARY=%BUILD_DIR%\Simulant_artefacts\Release\VST3\Simulant.vst3\Con
 set "FINAL_PLUGIN=%DIST_DIR%\Simulant.vst3"
 
 echo.
-echo Simulant 64-bit VST3 - v0.29.5 Build
+echo Simulant 64-bit VST3 - v0.29.6 Build
 echo ======================================
 echo.
 

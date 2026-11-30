@@ -1,3 +1,9 @@
+## v0.29.6 — Theme target depth colour and README standard (2026-11-30)
+
+- Retain the existing silver theme-bar/target-depth accent implementation unchanged.
+- Require and include all four badges, both numbered screenshot links and the exact Artvera credit. Organise README usage, build and testing instructions without removing product documentation.
+- No DSP, preset schema or parameter changes. Resources excluded. Windows compilation and host verification pending.
+
 ## v0.29.5 — Sequencer target heading colours (2026-11-30)
 
 - Match assigned `::` parameter headings to the actual HUE/SAT/LUM step-display colour, including TAPESTOP custom headings and radio groups.

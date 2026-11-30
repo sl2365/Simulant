@@ -9,10 +9,15 @@
 
 </div>
 
+![Simulant](Resources/Simulant1.jpg)
+
+![Simulant](Resources/Simulant2.jpg)
 
 # Introduction
 
-**Simulant** is a Windows x64 VST3 analogue-media simulation and creative playback effect in development by Dead Channel Audio. Its planned scope includes tape, vinyl, VHS, mechanical degradation and the full TapeStopper playback engine. The module framework provides independent module selection and power controls. TAPESTOP contains the original TapeStopper engine and PLAYBACK contains the independent buffered playback engine with free or tempo-matched capture and independent Stretch pitch; TAPE provides nine independent machine profiles and seven magnetic formulations, VINYL provides procedural record simulation, and VHS provides five videotape format profiles, four deck profiles and independent linear-track/Hi-Fi audio colour. MOTION provides playback instability and chorus, WEAR provides physical degradation, and NOISE provides procedural electrical, surface and mechanical noise. DIGITAL provides quantisation and sampling degradation, TONE provides frequency shaping, and DYNAMICS provides compression and transient processing. SPACE provides modulated reverberation with spring-like and grainy coloration; ECHO provides multi-head tape-style delay with six creative profiles and SMEAR. ROUTING arranges all thirteen audio modules in a serial signal chain.
+**Simulant** is a Windows x64 VST3 analogue-media simulation and creative playback effect by Dead Channel Audio. It combines thirteen independently switchable audio effects, including tape, vinyl, VHS, media degradation and TapeStopper, with flexible serial routing and a 32-step modulation sequencer.
+
+Credits: Many thanks to Artvera for the logo.
 
 Keep the initially supplied artwork files in `Resources`. Replace them with the final Artvera artwork when available, then rebuild.
 
@@ -20,9 +25,15 @@ Keep the initially supplied artwork files in `Resources`. Replace them with the 
 
 - Windows x64
 - A 64-bit VST3 host
-- A writable VST3 folder if Simulant's portable settings, presets and sequences are to remain beside the plugin
+- A writable VST3 folder for portable data, if supported
 
-## Interface
+## Usage
+
+### Effect overview
+
+TAPESTOP contains the redesigned TapeStopper engine and PLAYBACK contains the independent buffered playback engine with free or tempo-matched capture and independent Stretch pitch; TAPE provides nine independent machine profiles and seven magnetic formulations, VINYL provides procedural record simulation, and VHS provides five videotape format profiles, four deck profiles and independent linear-track/Hi-Fi audio colour. MOTION provides playback instability and chorus, WEAR provides physical degradation, and NOISE provides procedural electrical, surface and mechanical noise. DIGITAL provides quantisation and sampling degradation, TONE provides frequency shaping, and DYNAMICS provides compression and transient processing. SPACE provides modulated reverberation with spring-like and grainy coloration; ECHO provides multi-head tape-style delay with six creative profiles and SMEAR. ROUTING arranges all thirteen audio modules in a serial signal chain.
+
+### Interface
 
 - **Logo:** click the visible logo artwork to open the compact GUI Zoom menu and choose a zoom from 75% to 300%, in 25% increments. The window can also be resized using its corner. The current zoom is saved in the DAW instance, not an effect preset. Choose Set as Default to set the zoom for new instances.
 - **Modules:** choose TAPE, VINYL, VHS, MOTION, WEAR, NOISE, DIGITAL, TONE, DYNAMICS, SPACE, ECHO, PLAYBACK, TAPESTOP or ROUTING to display its contextual panel. The separate amber LED switches that module on or off without changing the selected panel. The selected module is retained when the host recreates this live plugin instance’s editor. All thirteen effect power states default to off, are saved in presets and support host automation and MIDI Learn. TAPESTOP contains TapeStopper and PLAYBACK contains creative buffered playback, TAPE contains the magnetic tape engine, VINYL contains the record simulation engine, VHS contains the videotape engine, and MOTION, WEAR and NOISE provide shared mechanical and noise effects; DIGITAL, TONE and DYNAMICS provide degradation, EQ and compression; SPACE and ECHO provide ambience and tape-style delay. ROUTING has no power LED; it edits the serial signal chain.
@@ -36,7 +47,7 @@ Keep the initially supplied artwork files in `Resources`. Replace them with the 
 
 With default settings the mono/stereo audio path is transparent for normal finite audio signals. MIX/OUT and the existing sequencer gate remain operational. TAPESTOP must be enabled to process TapeStopper, TAPE must be enabled to process magnetic tape, VINYL must be enabled to process record playback, VHS must be enabled to process videotape audio; MOTION, WEAR, NOISE, DIGITAL, TONE and DYNAMICS, SPACE, ECHO and PLAYBACK must be enabled independently to process their effects.
 
-## Tape — magnetic recording and playback
+### Tape — magnetic recording and playback
 
 Select TAPE and switch on its amber LED. Set the global MIX to 100% to audition the tape engine directly; the local BLEND provides independent dry/wet mixing. All sixteen controls use the shared knob gestures, host automation, MIDI Learn and modulation-sequencer label dragging.
 
@@ -63,7 +74,7 @@ Machine and formulation are independent; selecting one does not change the other
 
 These are original class-level head, electronics and magnetic-response approximations, not measurements of named decks or calibrated Dolby/dbx codecs. The local mix and 20 ms power fade preserve the dry path; tape sleeps after its fade. Use ROUTING to change the module's position. Automatic 2× minimum-phase FIR oversampling surrounds the magnetic nonlinear stage at host rates up to 96 kHz; at higher rates it runs natively. The head and EQ filters remain at host rate. The causal oversampling filters introduce frequency-dependent phase shift, not a fixed compensated delay; intermediate BLEND settings may colour the sound through phase interaction. Compare at matched listening level; the nominal reference compensation is not a loudness normalizer, and high-drive settings can still alias. A full custom media designer and further quality options remain future work.
 
-## Vinyl — record playback
+### Vinyl — record playback
 
 Select VINYL and enable its amber LED. For independent auditioning, disable all other modules and set global MIX to 100%. VINYL has sixteen full-size knobs; use the usual reset gestures, MIDI Learn, automation and modulation-sequencer label dragging.
 
@@ -90,7 +101,7 @@ With VINYL selected, the header beside the logo shows a live record position, th
 
 The seven record and six cartridge profiles change bandwidth, groove headroom, tracing response, surface susceptibility and stereo leakage directly. These are original class-level approximations rather than measured pressings or cartridges. Surface noise remains independently adjustable; selecting Shellac alone does not inject dust or crackle. Dust and scratches follow the virtual rotation rather than independent random timers. The engine maintains a preallocated history of up to 1.85 seconds per channel, and stops processing when disabled after its module fade. Re-enabling resets record phase and invalidates old audio history. SKIP at 100% displays Lock and captures one revolution once enough history has accumulated (plus a 10 ms seam overlap). The loop continues without incoming audio until SKIP is lowered, the module resets, or the instance stops processing. Lower SKIP to 99% or less to release it with a short fade. RPM changes alter locked-loop playback rate and pitch; WARP also affects loop timing. The stored parameter is the Lock setting, not the captured audio, which is transient. The host still receives the existing finite maximum tail report, so an offline render may truncate an indefinitely repeating groove. Nonlinear processing currently runs at the host sample rate without oversampling. Compare at matched loudness.
 
-## VHS — videotape playback
+### VHS — videotape playback
 
 Select VHS and enable its amber LED. For independent auditioning, disable all other modules and set global MIX to 100%. Use the same knob reset gestures, MIDI Learn, host automation and modulation-sequencer label dragging as in TAPE and VINYL. MODE, SPEED and FIELD use mutually exclusive amber radio LEDs; click an option to select it. Their headings remain draggable sequencer targets, and their LED groups support MIDI Learn and sequencer animation.
 
@@ -115,7 +126,7 @@ Select VHS and enable its amber LED. For independent auditioning, disable all ot
 
 FORMAT and DECK have independent, more pronounced tonal and electronic signatures at ordinary settings; they do not require raised noise or damage controls. VHS/Home retains the original neutral profile. The format and deck profiles are original audio-domain approximations, not measured hardware or AFM carrier encoder/decoder models. All combinations are allowed for creative use; some do not represent real recording configurations (for example, Video8 with linear VHS audio). Format and deck do not automatically change MODE or SPEED. The SP/LP/EP settings are nominal character profiles, not video-format-specific tape speed conversions. The 50/59.94 Hz field clock drives repeated disturbances. JITTER uses a causal, modulated short delay without fixed lookahead. The module preallocates its delay history, resets its state on fresh enable and sleeps after the 20 ms module fade. Higher DRIVE, COMP, BANDWIDTH reduction, SWITCH, JITTER, HISS and DROPOUT settings extend the creative range. More detailed RF mistracking, oversampling and noise-reduction circuits remain expansion possibilities. Compare at matched loudness.
 
-## MOTION, WEAR and NOISE
+### MOTION, WEAR and NOISE
 
 MOTION, WEAR and NOISE each use sixteen knobs and support automation, MIDI Learn, reset gestures and modulation target dragging. Switch on their independent LEDs; set global MIX to 100% and disable other modules to audition one engine in isolation. Each has local OUTPUT and BLEND controls. All three sleep after their module-power fade when disabled.
 
@@ -127,11 +138,11 @@ MOTION, WEAR and NOISE each use sixteen knobs and support automation, MIDI Learn
 
 The factory signal order begins TAPESTOP → PLAYBACK → TAPE → VINYL → VHS → MOTION → WEAR → NOISE. Use ROUTING to change this order. The shared gate and global MIX/OUT remain in their existing positions.
 
-## DIGITAL, TONE and DYNAMICS
+### DIGITAL, TONE and DYNAMICS
 
 Enable each module independently. DIGITAL, TONE and DYNAMICS use sixteen full-size knobs. Each provides local OUTPUT and BLEND, shared automation, MIDI Learn and sequencer label dragging.
 
-### DIGITAL
+#### DIGITAL
 
 | Control | Function |
 |---|---|
@@ -152,7 +163,7 @@ Enable each module independently. DIGITAL, TONE and DYNAMICS use sixteen full-si
 | OUTPUT | Trim the locally processed signal. |
 | BLEND | Mix the local dry and processed signal. |
 
-### TONE
+#### TONE
 
 PROFILE adds a separate frequency response after the existing EQ and speaker drive. Neutral leaves the original response unchanged. Speaker gives a rounded speaker-like response, Radio emphasises midrange, Cassette gives mild bandwidth loss and low-mid colour, Telephone strongly restricts bandwidth, and Horn emphasises upper mids with reduced bass. TILT changes the overall spectral balance around 1 kHz independently of the chosen profile. Negative values darken and positive values brighten; zero is neutral.
 
@@ -175,7 +186,7 @@ PROFILE adds a separate frequency response after the existing EQ and speaker dri
 | OUTPUT | Trim the locally processed signal. |
 | BLEND | Mix the local dry and processed signal. |
 
-### DYNAMICS
+#### DYNAMICS
 
 | Control | Function |
 |---|---|
@@ -200,7 +211,7 @@ DIGITAL uses causal sampling and interpolation, not a fixed-latency resampler; c
 
 When DYNAMICS is selected and enabled, the header shows three seconds of scrolling peak envelopes: grey is the module input, green is its output (including local BLEND and OUTPUT), amber is the maximum combined compressor/sample-peak limiter reduction per time slice, and red is the current internal ceiling. The legend is arranged vertically to the left of the full-height waveform. The numeric GR value reports the latest slice. The ceiling is before output trim and blend, not a limit on the displayed output. Waveform amplitudes use a compressed visual scale with +6 dBFS at the boundary; the GR trace spans 0–24 dB. The display stops collecting when hidden or internally bypassed.
 
-## Playback — creative playback
+### Playback — creative playback
 
 Select PLAYBACK and enable its independent amber LED. TAPESTOP does not need to be enabled; leave it off when auditioning PLAYBACK alone. The existing Play, UP/DOWN, Character and 64-step Play sequencer remain in TAPESTOP; PLAYBACK defaults off. The two engines run in series when both are active. Switching pages does not switch the effect off.
 
@@ -220,7 +231,7 @@ Select PLAYBACK and enable its independent amber LED. TAPESTOP does not need to 
 
 Variable, Half, Quarter and Reverse use overlapping rolling grains. Scratch scrubs recent audio using POSITION and SPEED. Stretch advances the grain source at SPEED while reading the grains at the independent PITCH ratio. This is a causal rolling-buffer effect, not offline time stretching or a sample-accurate tempo slicer. Freeze uses overlapping grains from a captured window, Stutter repeats a short fragment, and Loop repeats the full selected window. The held modes capture after enough input history is available; change MODE or disable and re-enable PLAYBACK after its fade to capture again. On initial enable the dry signal passes while the required history fills. Actual buffering time depends on LENGTH, POSITION and GRAIN. The engine preallocates nine seconds of history per channel (the rolling FREE history remains five seconds); variable delay is part of the sound, not compensated fixed plugin latency. SYNC uses the host tempo even if the shared sequencer is off, with a 120 BPM fallback if unavailable. PLAYBACK offers eleven note divisions, from 1/32 and 1/16T through 1/1. The synced window is bounded to 50–4000 ms. In Loop, a pre-roll seam crossfade preserves the selected repeat period once sufficient history has been captured. Stutter and Freeze still use GRAIN for the shorter repeated fragment. Changing tempo or capture length after capture may require recapturing to obtain a longer window. SYNC matches duration to tempo, not the phase of the host beat grid; capture is not quantised to bar boundaries. Captured audio is not saved in presets and playback requires the host to continue calling the audio processor. All eleven parameters support host automation, MIDI Learn and shared modulation-sequencer assignment; rotary reset gestures and the power LED retain their existing behaviour. Inactive controls are dimmed but remain editable for preparing another mode. SPEED is active in Variable, Scratch and Stretch; PITCH only in Stretch; LENGTH/DIVISION, SYNC and POSITION in Scratch, Stretch, Freeze, Stutter and Loop; GRAIN in every mode except Loop. SYNC parameters can be selected in the sequencer target list.
 
-## Tapestop — TapeStopper
+### Tapestop — TapeStopper
 
 Enable TAPESTOP and set global MIX to 100% when auditioning the local effect. Local BLEND remains independent. STOP is red; START is green. Left-drag the timing bar for STOP and right-drag for START. The green SYNC LED selects note divisions when on or seconds when off. The embedded direction LEDs independently enable transitions; clicking a direction retriggers it, and disabling its LED skips that transition.
 
@@ -238,11 +249,11 @@ Assigned `::` parameter headings across the interface use the current sequencer 
 
 The 30-second tape history and 30-ms character buffer are preallocated. The off module still records its input history. No extra fixed latency is introduced. Envelope parameters are saved with the current preset/host state, and the original eight TAPESTOP modulation targets remain unchanged, with PITCH AMT appended as target 208. The development preset/host schema is 28; earlier development states are not migrated.
 
-## SPACE and ECHO
+### SPACE and ECHO
 
 Enable either module independently. Local BLEND defaults to 70% for both; global MIX remains independent. Set global MIX to 100% to audition the full module blend. Both provide full-size controls, local output and wet/dry blend, MIDI Learn, host automation, shared modulation targets and standard reset gestures. Both sleep after the module power fade; re-enabling starts a fresh tail. All delay memory is allocated during preparation. Hosts receive a conservative 270-second maximum tail report, which may extend offline rendering in hosts that honor it even when both modules are off.
 
-### SPACE
+#### SPACE
 
 | Control | Function |
 |---|---|
@@ -265,7 +276,7 @@ Enable either module independently. Local BLEND defaults to 70% for both; global
 
 A four-line modulated feedback delay network with two input diffusion stages per channel, stronger wet output and independent resonant spring-like coloration. Profiles vary effective path size, decay, diffusion, damping, spring/grain character and stereo width; they are creative approximations, not measured impulse responses. Neutral with EARLY at zero retains the original processing. EARLY adds a short three-tap reflection set per channel, with a bounded blend into the existing tail. SIZE spans 15–300%, DECAY spans 0.1–24 seconds, and M RATE spans 0.1–12 Hz. MOD ranges from gentle motion to deep pitch sweeps (up to 12 ms, limited by reflection delay). GRAIN progressively reduces the wet sample rate and quantisation resolution (approximately 450 Hz and 1/8 amplitude increments at maximum). SPRING is not a physical spring model. DECAY is approximate and affected by other settings.
 
-### ECHO
+#### ECHO
 
 | Control | Function |
 |---|---|
@@ -286,7 +297,7 @@ A four-line modulated feedback delay network with two input diffusion stages per
 
 TIME is free-running 1–1000 ms with SYNC off. SYNC on selects nine musical note lengths, with a 1–4000 ms limit and 120 BPM fallback if host tempo is unavailable. Both settings are saved independently. HEADS selects one to three taps, with SPACING affecting the additional heads. Feedback returns from the longest head, with 100% on the knob corresponding to a bounded 0.97 maximum feedback gain. DRIVE increases recording gain into saturation; WOW and FLUTTER extend to 24 ms and 5 ms respectively, scaled down for short delays. AGE and both cuts also colour the first repeat. Short times and modulation give comb/flange-like effects; through-zero flanging is outside this implementation.
 
-## ROUTING
+### ROUTING
 
 Factory order: TAPESTOP → PLAYBACK → TAPE → VINYL → VHS → MOTION → WEAR → NOISE → DIGITAL → TONE → DYNAMICS → SPACE → ECHO.
 
@@ -294,7 +305,7 @@ Select a numbered effect in ROUTING, then use EARLIER or LATER to move it one po
 
 Routing changes fade towards the gated input over approximately 20 ms, apply the new order, then fade back over approximately 20 ms. Existing engine histories and tails are retained, so stored audio may briefly reflect the previous order. Disabled TapeStopper still records its local input history as before. The chain is serial only; parallel processing and feedback routing are not implemented. No extra fixed latency is introduced.
 
-## Sequencer and Gate
+### Sequencer and Gate
 
 The complete sequencer supports:
 
@@ -307,9 +318,32 @@ The complete sequencer supports:
 
 Drag an eligible parameter label to a target slot to assign it. User sequences use the `.simulantseq` extension; presets use `.simulantpreset`. Preset and host-state schema 27 replaces the earlier unreleased schemas; old development presets/states are rejected rather than migrated. Standalone sequence files store steps and gate settings, not target IDs, and retain their format.
 
-## Portable data
+### Portable data
 
 The running plugin creates its data directory beside its VST3 file or bundle. The name is derived from the compiled product name: `Simulant_Data`. Settings, Presets and Sequences are separate subfolders. The build does not create the data directory or install the plugin. Back up the data folder with the plugin.
+
+### MIDI Learn
+
+MIDI Learn and existing assignments remain available when the plug-in’s own Power switch is off, as long as the host delivers MIDI CC messages. Native host bypass is separate; CCs are also captured in the bypass callback when the host invokes it. A host that suspends processing or stops forwarding MIDI while bypassed cannot be controlled by the plug-in.
+
+Click the MIDI socket beside Random, left-click an outlined parameter, then move a hardware MIDI CC control. The CC badge appears at the bottom centre of its outline. Right-click an outlined parameter to clear its assignment. Click the MIDI icon again to leave Learn mode. Mappings remain active with the editor closed and are saved independently of presets in `Simulant_Data/Settings/MidiLearn.ini`. The host must deliver MIDI CC messages to the plug-in.
+
+
+#### Shared interface controls
+
+- GUI Zoom: choose a percentage or resize the window. Only **Set as Default** changes the global `Settings/ZoomDefault.txt` preference. Host state restores each instance’s zoom independently of effect presets.
+- Sequencer colour lock: the padlock beside LUM saves and locks the current HSL as the default in `Settings/SequencerColour.xml`. Yellow overrides preset colours, grey allows them. Changing HSL away from the default unlocks; returning to it relocks. A manually unlocked matching colour stays unlocked until it is changed. DAW state saves the actual colour and lock state.
+- MIDI Learn: WAVEFORM and USER can be assigned just like other dropdowns. CC values select items across the available list; USER uses the current file list and safely ignores an empty list. Sequence actions run on the message thread even with the editor closed.
+
+#### SPACE and ECHO additions
+
+SPACE shows a calculated acoustic response in the header, not a measured impulse response. SPRING is red. ECHO PROFILE selects the regeneration character; SMEAR softens the wet repeats. HEADS remains a three-option radio group.
+
+#### Contextual header displays
+
+All thirteen audio modules have a read-only header. TAPE, VHS, WEAR and NOISE show parameter amounts, not signal meters. MOTION shows nominal wow/flutter shape and drift/flux depth; DIGITAL shows an illustrative reference sine and quantised sampling/hold settings, not input audio. TONE shows the calculated linear wet EQ response (excluding saturation, output, stereo width and blend). TAPESTOP shows actual transition travel and sequencer gate state. ECHO, SPACE and PLAYBACK show parameter-derived schematics, not measured impulse responses or captured waveforms. VINYL and DYNAMICS use existing DSP telemetry. ROUTING remains a non-audio ordering panel.
+
+The TARGETS depth dials use the product theme-bar accent independently of the sequencer HUE/SAT/LUM controls.
 
 ## Build
 
@@ -323,15 +357,9 @@ Save your PHI session before building. Double-click `- Build.bat`; it forcibly c
 
 The portable binary is written to `dist\Simulant.vst3`. If the build fails, send `Results.log`.
 
-## MIDI Learn
-
-MIDI Learn and existing assignments remain available when the plug-in’s own Power switch is off, as long as the host delivers MIDI CC messages. Native host bypass is separate; CCs are also captured in the bypass callback when the host invokes it. A host that suspends processing or stops forwarding MIDI while bypassed cannot be controlled by the plug-in.
-
-Click the MIDI socket beside Random, left-click an outlined parameter, then move a hardware MIDI CC control. The CC badge appears at the bottom centre of its outline. Right-click an outlined parameter to clear its assignment. Click the MIDI icon again to leave Learn mode. Mappings remain active with the editor closed and are saved independently of presets in `Simulant_Data/Settings/MidiLearn.ini`. The host must deliver MIDI CC messages to the plug-in.
-
 ## Testing
 
-- Build and check that the host identifies the plugin as Simulant v0.18.7, separately from the other suite plugins.
+- Build and check that the host identifies the plugin as Simulant v0.29.6, separately from the other suite plugins.
 - Load the default patch: with all modules off, OUT at 0 dB and the sequencer/gate inactive, the mono/stereo signal should pass unchanged. Test Power and MIX/OUT.
 - Select all fourteen module panels, switch several independent LEDs on/off, and verify the states survive preset save/load and host automation. Check identical functional help over each selector and its LED. TAPE, VINYL, VHS, MOTION, WEAR, NOISE, DIGITAL, TONE, DYNAMICS, SPACE, ECHO, PLAYBACK and TAPESTOP implement audio processing; ROUTING edits the signal chain.
 - With global MIX at 100%, test TAPESTOP STOP/START, retriggers, signed pitch speed, independent filter/volume, point addition/removal/curvature, local blend, character controls, Mute At, Full Speed Mute, host sync and 64-step Play pattern. Verify the nine Transport modulation targets, MIDI Learn, preset roundtrip and normal shutdown.
@@ -353,18 +381,7 @@ See `ROADMAP.md` for planned development and current verification status.
 
 - In ROUTING, reorder ECHO before/after a strongly driven TAPE or DIGITAL module at global MIX 100%; listen for the order-dependent sound and check for switching clicks. Move TAPESTOP and PLAYBACK, test mono and stereo, and save/reload a non-default order in both a preset and a host project. Verify RESET ORDER changes no effect settings and that disabled effects and both gate sequencers behave normally.
 
-- Foundation regression: enable several modules and assign up to 16 sequencer targets; compare sound and animated knob values while reassigning or disabling targets and toggling the sequencer. Test both host bypass and internal Power, including dry signal with loud effects and OUT at 0 dB; host bypass should retain normal host pass-through, internal Power preserves processing history. Reload a current schema-27 preset with a non-default routing order. Compare CPU with all modules disabled, one enabled and several enabled, with the sequencer off/on; repeat at different host buffer sizes. These are host checks, not a claim of verified measured CPU savings.
+- Foundation regression: enable several modules and assign up to 16 sequencer targets; compare sound and animated knob values while reassigning or disabling targets and toggling the sequencer. Test both host bypass and internal Power, including dry signal with loud effects and OUT at 0 dB; host bypass should retain normal host pass-through, internal Power preserves processing history. Reload a current schema-28 preset with a non-default routing order. Compare CPU with all modules disabled, one enabled and several enabled, with the sequencer off/on; repeat at different host buffer sizes. These are host checks, not a claim of verified measured CPU savings.
 
-### Shared interface controls
 
-- GUI Zoom: choose a percentage or resize the window. Only **Set as Default** changes the global `Settings/ZoomDefault.txt` preference. Host state restores each instance’s zoom independently of effect presets.
-- Sequencer colour lock: the padlock beside LUM saves and locks the current HSL as the default in `Settings/SequencerColour.xml`. Yellow overrides preset colours, grey allows them. Changing HSL away from the default unlocks; returning to it relocks. A manually unlocked matching colour stays unlocked until it is changed. DAW state saves the actual colour and lock state.
-- MIDI Learn: WAVEFORM and USER can be assigned just like other dropdowns. CC values select items across the available list; USER uses the current file list and safely ignores an empty list. Sequence actions run on the message thread even with the editor closed.
-
-### SPACE and ECHO additions
-
-SPACE shows a calculated acoustic response in the header, not a measured impulse response. SPRING is red. ECHO PROFILE selects the regeneration character; SMEAR softens the wet repeats. HEADS remains a three-option radio group.
-
-### Contextual header displays
-
-All thirteen audio modules have a read-only header. TAPE, VHS, WEAR and NOISE show parameter amounts, not signal meters. MOTION shows nominal wow/flutter shape and drift/flux depth; DIGITAL shows an illustrative reference sine and quantised sampling/hold settings, not input audio. TONE shows the calculated linear wet EQ response (excluding saturation, output, stereo width and blend). TAPESTOP shows actual transition travel and sequencer gate state. ECHO, SPACE and PLAYBACK show parameter-derived schematics, not measured impulse responses or captured waveforms. VINYL and DYNAMICS use existing DSP telemetry. ROUTING remains a non-audio ordering panel.
+- Assign a parameter to TARGETS and verify its depth dial matches the silver theme colour bar; HUE/SAT/LUM affects the sequencer grid and assigned headings independently.
