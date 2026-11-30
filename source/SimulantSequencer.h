@@ -1,0 +1,682 @@
+#pragma once
+
+#include <JuceHeader.h>
+#include "SimulantTape.h"
+#include "SimulantVinyl.h"
+#include "SimulantVhs.h"
+#include "SimulantMotion.h"
+#include "SimulantWear.h"
+#include "SimulantNoise.h"
+#include "SimulantDigital.h"
+#include "SimulantTone.h"
+#include "SimulantDynamics.h"
+#include "SimulantCreative.h"
+#include "SimulantSpace.h"
+#include "SimulantEcho.h"
+#include <array>
+#include <algorithm>
+#include <cmath>
+
+namespace simulantfx::sequencer
+{
+constexpr int stepCount = 32;
+constexpr int targetSlotCount = 16;
+constexpr int rateChoiceCount = 14;
+
+enum class Direction
+{
+    loop = 0,
+    bounce,
+    reverse,
+    played,
+    random
+};
+
+enum class GateStepMode
+{
+    off = 0,
+    shortStep,
+    longStep,
+    rest
+};
+
+enum class Waveform
+{
+    saw = 0,
+    sawDouble,
+    sawDown,
+    sawDownDouble,
+    sine,
+    sineDouble,
+    triangle,
+    triangleDouble,
+    pulse25,
+    pulse25Double,
+    square,
+    squareDouble,
+    pulse75,
+    pulse75Double
+};
+
+struct TargetInfo
+{
+    const char* parameterId;
+    const char* displayName;
+};
+
+inline constexpr std::array<TargetInfo, 19 + simulantfx::tape::count + simulantfx::vinyl::count + simulantfx::vhs::count + simulantfx::motion::count + simulantfx::wear::count + simulantfx::noise::count + simulantfx::digital::count + simulantfx::tone::count + simulantfx::dynamics::count + simulantfx::creative::count + simulantfx::space::count + simulantfx::echo::count> targets
+{{
+    { "mix", "Dry / Wet" },
+    { "output", "Output" },
+    { "sequencerAttack", "Seq Attack" },
+    { "sequencerRelease", "Seq Release" },
+    { "sequencerPeak", "Seq Depth" },
+    { "sequencerMove", "Seq Offset" },
+    { "sequencerStart", "Seq Start" },
+    { "sequencerEnd", "Seq End" },
+    { "sequencerGateShortLength", "Gate Short" },
+    { "sequencerGateLongLength", "Gate Long" },
+    { "transport_muteAt", "Transport Mute At" },
+    { "transport_filterAmount", "Transport Filter" },
+    { "transport_volumeAmount", "Transport Volume" },
+    { "transport_drive", "Transport Drive" },
+    { "transport_wow", "Transport Wow" },
+    { "transport_flutter", "Transport Flutter" },
+    { "transport_flux", "Transport Flux" },
+    { "transport_mix", "Transport Mix" },
+    { simulantfx::tape::parameters[simulantfx::tape::formula].id, "Tape Formula" },
+    { simulantfx::tape::parameters[simulantfx::tape::speed].id, "Tape Speed" },
+    { simulantfx::tape::parameters[simulantfx::tape::drive].id, "Tape Drive" },
+    { simulantfx::tape::parameters[simulantfx::tape::bias].id, "Tape Bias" },
+    { simulantfx::tape::parameters[simulantfx::tape::hysteresis].id, "Tape Hysteresis" },
+    { simulantfx::tape::parameters[simulantfx::tape::bump].id, "Tape Head Bump" },
+    { simulantfx::tape::parameters[simulantfx::tape::gap].id, "Tape Head Gap" },
+    { simulantfx::tape::parameters[simulantfx::tape::azimuth].id, "Tape Azimuth" },
+    { simulantfx::tape::parameters[simulantfx::tape::crosstalk].id, "Tape Crosstalk" },
+    { simulantfx::tape::parameters[simulantfx::tape::recordEq].id, "Tape Record EQ" },
+    { simulantfx::tape::parameters[simulantfx::tape::playbackEq].id, "Tape Playback EQ" },
+    { simulantfx::tape::parameters[simulantfx::tape::noiseReduction].id, "Tape Noise Reduction" },
+    { simulantfx::tape::parameters[simulantfx::tape::output].id, "Tape Output" },
+    { simulantfx::tape::parameters[simulantfx::tape::blend].id, "Tape Blend" },
+    { simulantfx::vinyl::parameters[simulantfx::vinyl::rpm].id, "Vinyl RPM" },
+    { simulantfx::vinyl::parameters[simulantfx::vinyl::drive].id, "Vinyl Drive" },
+    { simulantfx::vinyl::parameters[simulantfx::vinyl::stylus].id, "Vinyl Stylus" },
+    { simulantfx::vinyl::parameters[simulantfx::vinyl::groove].id, "Vinyl Groove" },
+    { simulantfx::vinyl::parameters[simulantfx::vinyl::warp].id, "Vinyl Warp" },
+    { simulantfx::vinyl::parameters[simulantfx::vinyl::dust].id, "Vinyl Dust" },
+    { simulantfx::vinyl::parameters[simulantfx::vinyl::scratch].id, "Vinyl Scratch" },
+    { simulantfx::vinyl::parameters[simulantfx::vinyl::crackle].id, "Vinyl Crackle" },
+    { simulantfx::vinyl::parameters[simulantfx::vinyl::rumble].id, "Vinyl Rumble" },
+    { simulantfx::vinyl::parameters[simulantfx::vinyl::wear].id, "Vinyl Wear" },
+    { simulantfx::vinyl::parameters[simulantfx::vinyl::skip].id, "Vinyl Skip" },
+    { simulantfx::vinyl::parameters[simulantfx::vinyl::width].id, "Vinyl Width" },
+    { simulantfx::vinyl::parameters[simulantfx::vinyl::output].id, "Vinyl Output" },
+    { simulantfx::vinyl::parameters[simulantfx::vinyl::blend].id, "Vinyl Blend" },
+    { simulantfx::vhs::parameters[simulantfx::vhs::mode].id, "VHS Mode" },
+    { simulantfx::vhs::parameters[simulantfx::vhs::speed].id, "VHS Speed" },
+    { simulantfx::vhs::parameters[simulantfx::vhs::drive].id, "VHS Drive" },
+    { simulantfx::vhs::parameters[simulantfx::vhs::bandwidth].id, "VHS Bandwidth" },
+    { simulantfx::vhs::parameters[simulantfx::vhs::tracking].id, "VHS Tracking" },
+    { simulantfx::vhs::parameters[simulantfx::vhs::switching].id, "VHS Head Switching" },
+    { simulantfx::vhs::parameters[simulantfx::vhs::jitter].id, "VHS Jitter" },
+    { simulantfx::vhs::parameters[simulantfx::vhs::hiss].id, "VHS Hiss" },
+    { simulantfx::vhs::parameters[simulantfx::vhs::dropout].id, "VHS Dropout" },
+    { simulantfx::vhs::parameters[simulantfx::vhs::compression].id, "VHS Compression" },
+    { simulantfx::vhs::parameters[simulantfx::vhs::field].id, "VHS Field Rate" },
+    { simulantfx::vhs::parameters[simulantfx::vhs::width].id, "VHS Width" },
+    { simulantfx::vhs::parameters[simulantfx::vhs::output].id, "VHS Output" },
+    { simulantfx::vhs::parameters[simulantfx::vhs::blend].id, "VHS Blend" },
+    { simulantfx::motion::parameters[simulantfx::motion::wow].id, "Motion Wow" },
+    { simulantfx::motion::parameters[simulantfx::motion::wowRate].id, "Motion Wow Rate" },
+    { simulantfx::motion::parameters[simulantfx::motion::flutter].id, "Motion Flutter" },
+    { simulantfx::motion::parameters[simulantfx::motion::flutterRate].id, "Motion Flutter Rate" },
+    { simulantfx::motion::parameters[simulantfx::motion::drift].id, "Motion Drift" },
+    { simulantfx::motion::parameters[simulantfx::motion::driftRate].id, "Motion Drift Rate" },
+    { simulantfx::motion::parameters[simulantfx::motion::flux].id, "Motion Flux" },
+    { simulantfx::motion::parameters[simulantfx::motion::fluxRate].id, "Motion Flux Rate" },
+    { simulantfx::motion::parameters[simulantfx::motion::stereo].id, "Motion Stereo" },
+    { simulantfx::motion::parameters[simulantfx::motion::shape].id, "Motion Shape" },
+    { simulantfx::motion::parameters[simulantfx::motion::chorus].id, "Motion Chorus" },
+    { simulantfx::motion::parameters[simulantfx::motion::chorusRate].id, "Motion Chorus Rate" },
+    { simulantfx::motion::parameters[simulantfx::motion::output].id, "Motion Output" },
+    { simulantfx::motion::parameters[simulantfx::motion::blend].id, "Motion Blend" },
+    { simulantfx::wear::parameters[simulantfx::wear::rate].id, "Wear Dropout Rate" },
+    { simulantfx::wear::parameters[simulantfx::wear::depth].id, "Wear Dropout Depth" },
+    { simulantfx::wear::parameters[simulantfx::wear::length].id, "Wear Dropout Length" },
+    { simulantfx::wear::parameters[simulantfx::wear::recovery].id, "Wear Recovery" },
+    { simulantfx::wear::parameters[simulantfx::wear::oxide].id, "Wear Oxide Loss" },
+    { simulantfx::wear::parameters[simulantfx::wear::age].id, "Wear Age" },
+    { simulantfx::wear::parameters[simulantfx::wear::damage].id, "Wear Damage" },
+    { simulantfx::wear::parameters[simulantfx::wear::sensitivity].id, "Wear Sensitivity" },
+    { simulantfx::wear::parameters[simulantfx::wear::scrape].id, "Wear Scrape" },
+    { simulantfx::wear::parameters[simulantfx::wear::flake].id, "Wear Flake" },
+    { simulantfx::wear::parameters[simulantfx::wear::spread].id, "Wear Spread" },
+    { simulantfx::wear::parameters[simulantfx::wear::tone].id, "Wear Defect Tone" },
+    { simulantfx::wear::parameters[simulantfx::wear::output].id, "Wear Output" },
+    { simulantfx::wear::parameters[simulantfx::wear::blend].id, "Wear Blend" },
+    { simulantfx::noise::parameters[simulantfx::noise::hiss].id, "Noise Hiss" },
+    { simulantfx::noise::parameters[simulantfx::noise::hum].id, "Noise Hum" },
+    { simulantfx::noise::parameters[simulantfx::noise::frequency].id, "Noise Hum Frequency" },
+    { simulantfx::noise::parameters[simulantfx::noise::buzz].id, "Noise Buzz" },
+    { simulantfx::noise::parameters[simulantfx::noise::staticAmount].id, "Noise Static" },
+    { simulantfx::noise::parameters[simulantfx::noise::crackle].id, "Noise Crackle" },
+    { simulantfx::noise::parameters[simulantfx::noise::rumble].id, "Noise Rumble" },
+    { simulantfx::noise::parameters[simulantfx::noise::tone].id, "Noise Noise Tone" },
+    { simulantfx::noise::parameters[simulantfx::noise::follow].id, "Noise Follow" },
+    { simulantfx::noise::parameters[simulantfx::noise::attack].id, "Noise Follow Attack" },
+    { simulantfx::noise::parameters[simulantfx::noise::release].id, "Noise Follow Release" },
+    { simulantfx::noise::parameters[simulantfx::noise::width].id, "Noise Noise Width" },
+    { simulantfx::noise::parameters[simulantfx::noise::output].id, "Noise Output" },
+    { simulantfx::noise::parameters[simulantfx::noise::blend].id, "Noise Blend" },
+    { simulantfx::digital::parameters[simulantfx::digital::bits].id, "Digital Bit Depth" },
+    { simulantfx::digital::parameters[simulantfx::digital::rate].id, "Digital Sample Rate" },
+    { simulantfx::digital::parameters[simulantfx::digital::dither].id, "Digital Dither" },
+    { simulantfx::digital::parameters[simulantfx::digital::jitter].id, "Digital Clock Jitter" },
+    { simulantfx::digital::parameters[simulantfx::digital::alias].id, "Digital Aliasing" },
+    { simulantfx::digital::parameters[simulantfx::digital::hold].id, "Digital Hold" },
+    { simulantfx::digital::parameters[simulantfx::digital::drive].id, "Digital Input Drive" },
+    { simulantfx::digital::parameters[simulantfx::digital::bias].id, "Digital Quantiser Bias" },
+    { simulantfx::digital::parameters[simulantfx::digital::error].id, "Digital Bit Errors" },
+    { simulantfx::digital::parameters[simulantfx::digital::glitch].id, "Digital Glitch" },
+    { simulantfx::digital::parameters[simulantfx::digital::tone].id, "Digital Reconstruction Tone" },
+    { simulantfx::digital::parameters[simulantfx::digital::spread].id, "Digital Clock Spread" },
+    { simulantfx::digital::parameters[simulantfx::digital::output].id, "Digital Output" },
+    { simulantfx::digital::parameters[simulantfx::digital::blend].id, "Digital Blend" },
+    { simulantfx::tone::parameters[simulantfx::tone::lowcut].id, "Tone Low Cut" },
+    { simulantfx::tone::parameters[simulantfx::tone::highcut].id, "Tone High Cut" },
+    { simulantfx::tone::parameters[simulantfx::tone::bassfreq].id, "Tone Bass Frequency" },
+    { simulantfx::tone::parameters[simulantfx::tone::bass].id, "Tone Bass Gain" },
+    { simulantfx::tone::parameters[simulantfx::tone::midfreq].id, "Tone Mid Frequency" },
+    { simulantfx::tone::parameters[simulantfx::tone::mid].id, "Tone Mid Gain" },
+    { simulantfx::tone::parameters[simulantfx::tone::midwidth].id, "Tone Mid Width" },
+    { simulantfx::tone::parameters[simulantfx::tone::treblefreq].id, "Tone Treble Frequency" },
+    { simulantfx::tone::parameters[simulantfx::tone::treble].id, "Tone Treble Gain" },
+    { simulantfx::tone::parameters[simulantfx::tone::presence].id, "Tone Presence" },
+    { simulantfx::tone::parameters[simulantfx::tone::drive].id, "Tone Speaker Drive" },
+    { simulantfx::tone::parameters[simulantfx::tone::width].id, "Tone Stereo Width" },
+    { simulantfx::tone::parameters[simulantfx::tone::output].id, "Tone Output" },
+    { simulantfx::tone::parameters[simulantfx::tone::blend].id, "Tone Blend" },
+    { simulantfx::dynamics::parameters[simulantfx::dynamics::threshold].id, "Dynamics Threshold" },
+    { simulantfx::dynamics::parameters[simulantfx::dynamics::ratio].id, "Dynamics Ratio" },
+    { simulantfx::dynamics::parameters[simulantfx::dynamics::knee].id, "Dynamics Knee" },
+    { simulantfx::dynamics::parameters[simulantfx::dynamics::attack].id, "Dynamics Attack" },
+    { simulantfx::dynamics::parameters[simulantfx::dynamics::release].id, "Dynamics Release" },
+    { simulantfx::dynamics::parameters[simulantfx::dynamics::detector].id, "Dynamics Detector" },
+    { simulantfx::dynamics::parameters[simulantfx::dynamics::scfreq].id, "Dynamics Sidechain Frequency" },
+    { simulantfx::dynamics::parameters[simulantfx::dynamics::link].id, "Dynamics Stereo Link" },
+    { simulantfx::dynamics::parameters[simulantfx::dynamics::punch].id, "Dynamics Transient Punch" },
+    { simulantfx::dynamics::parameters[simulantfx::dynamics::warmth].id, "Dynamics Warmth" },
+    { simulantfx::dynamics::parameters[simulantfx::dynamics::ceiling].id, "Dynamics Ceiling" },
+    { simulantfx::dynamics::parameters[simulantfx::dynamics::makeup].id, "Dynamics Makeup Gain" },
+    { simulantfx::dynamics::parameters[simulantfx::dynamics::output].id, "Dynamics Output" },
+    { simulantfx::dynamics::parameters[simulantfx::dynamics::blend].id, "Dynamics Blend" },
+    { simulantfx::creative::parameters[simulantfx::creative::mode].id, "Playback Mode" },
+    { simulantfx::creative::parameters[simulantfx::creative::speed].id, "Playback Speed" },
+    { simulantfx::creative::parameters[simulantfx::creative::length].id, "Playback Length" },
+    { simulantfx::creative::parameters[simulantfx::creative::position].id, "Playback Position" },
+    { simulantfx::creative::parameters[simulantfx::creative::grain].id, "Playback Grain" },
+    { simulantfx::creative::parameters[simulantfx::creative::fade].id, "Playback Fade" },
+    { simulantfx::creative::parameters[simulantfx::creative::output].id, "Playback Output" },
+    { simulantfx::creative::parameters[simulantfx::creative::blend].id, "Playback Blend" },
+    { simulantfx::space::parameters[simulantfx::space::predelay].id, "Space Predelay" },
+    { simulantfx::space::parameters[simulantfx::space::size].id, "Space Size" },
+    { simulantfx::space::parameters[simulantfx::space::decay].id, "Space Decay" },
+    { simulantfx::space::parameters[simulantfx::space::diffusion].id, "Space Diffusion" },
+    { simulantfx::space::parameters[simulantfx::space::damp].id, "Space Damping" },
+    { simulantfx::space::parameters[simulantfx::space::lowcut].id, "Space Low Cut" },
+    { simulantfx::space::parameters[simulantfx::space::highcut].id, "Space High Cut" },
+    { simulantfx::space::parameters[simulantfx::space::modulation].id, "Space Modulation" },
+    { simulantfx::space::parameters[simulantfx::space::rate].id, "Space Modulation Rate" },
+    { simulantfx::space::parameters[simulantfx::space::spring].id, "Space Spring" },
+    { simulantfx::space::parameters[simulantfx::space::grain].id, "Space Grain" },
+    { simulantfx::space::parameters[simulantfx::space::width].id, "Space Width" },
+    { simulantfx::space::parameters[simulantfx::space::output].id, "Space Output" },
+    { simulantfx::space::parameters[simulantfx::space::blend].id, "Space Blend" },
+    { simulantfx::echo::parameters[simulantfx::echo::time].id, "Echo Time" },
+    { simulantfx::echo::parameters[simulantfx::echo::heads].id, "Echo Heads" },
+    { simulantfx::echo::parameters[simulantfx::echo::spacing].id, "Echo Head Spacing" },
+    { simulantfx::echo::parameters[simulantfx::echo::feedback].id, "Echo Feedback" },
+    { simulantfx::echo::parameters[simulantfx::echo::drive].id, "Echo Drive" },
+    { simulantfx::echo::parameters[simulantfx::echo::wow].id, "Echo Wow" },
+    { simulantfx::echo::parameters[simulantfx::echo::flutter].id, "Echo Flutter" },
+    { simulantfx::echo::parameters[simulantfx::echo::age].id, "Echo Age" },
+    { simulantfx::echo::parameters[simulantfx::echo::lowcut].id, "Echo Low Cut" },
+    { simulantfx::echo::parameters[simulantfx::echo::highcut].id, "Echo High Cut" },
+    { simulantfx::echo::parameters[simulantfx::echo::cross].id, "Echo Cross Feedback" },
+    { simulantfx::echo::parameters[simulantfx::echo::width].id, "Echo Width" },
+    { simulantfx::echo::parameters[simulantfx::echo::output].id, "Echo Output" },
+    { simulantfx::echo::parameters[simulantfx::echo::blend].id, "Echo Blend" },
+    { simulantfx::tape::parameters[simulantfx::tape::machine].id, "Tape Machine" },
+    { simulantfx::tape::parameters[simulantfx::tape::calibration].id, "Tape Calibration" },
+    { simulantfx::vinyl::parameters[simulantfx::vinyl::pressing].id, "Vinyl Record" },
+    { simulantfx::vinyl::parameters[simulantfx::vinyl::cartridge].id, "Vinyl Cartridge" },
+    { simulantfx::vhs::parameters[simulantfx::vhs::format].id, "VHS Format" },
+    { simulantfx::vhs::parameters[simulantfx::vhs::deck].id, "VHS Deck" },
+    { simulantfx::motion::parameters[simulantfx::motion::profile].id, "Motion Profile" },
+    { simulantfx::motion::parameters[simulantfx::motion::scrapeFlutter].id, "Motion Scrape Flutter" },
+    { simulantfx::wear::parameters[simulantfx::wear::profile].id, "Wear Profile" },
+    { simulantfx::wear::parameters[simulantfx::wear::cluster].id, "Wear Cluster" },
+    { simulantfx::noise::parameters[simulantfx::noise::profile].id, "Noise Profile" },
+    { simulantfx::noise::parameters[simulantfx::noise::interference].id, "Noise Interference" },
+    { simulantfx::digital::parameters[simulantfx::digital::profile].id, "Digital Profile" },
+    { simulantfx::digital::parameters[simulantfx::digital::compand].id, "Digital Companding" },
+    { simulantfx::tone::parameters[simulantfx::tone::profile].id, "Tone Profile" },
+    { simulantfx::tone::parameters[simulantfx::tone::tilt].id, "Tone Tilt" },
+    { simulantfx::dynamics::parameters[simulantfx::dynamics::profile].id, "Dynamics Profile" },
+    { simulantfx::dynamics::parameters[simulantfx::dynamics::adapt].id, "Dynamics Adaptive Release" },
+    { simulantfx::space::parameters[simulantfx::space::profile].id, "Space Profile" },
+    { simulantfx::space::parameters[simulantfx::space::early].id, "Space Early Reflections" },
+    { simulantfx::echo::parameters[simulantfx::echo::profile].id, "Echo Profile" },
+    { simulantfx::echo::parameters[simulantfx::echo::smear].id, "Echo Smear" },
+    { simulantfx::creative::parameters[simulantfx::creative::timing].id, "Playback Sync" },
+    { simulantfx::creative::parameters[simulantfx::creative::division].id, "Playback Division" },
+    { simulantfx::creative::parameters[simulantfx::creative::pitch].id, "Playback Pitch" },
+    { simulantfx::echo::parameters[simulantfx::echo::sync].id, "Echo Sync" },
+    { simulantfx::echo::parameters[simulantfx::echo::division].id, "Echo Division" },
+    { "transport_pitchAmount", "Transport Pitch Amount" }
+}};
+
+inline constexpr int tapeFirstTargetChoice = 19;
+inline constexpr int vinylFirstTargetChoice = tapeFirstTargetChoice + static_cast<int>(simulantfx::tape::machine);
+inline constexpr int vhsFirstTargetChoice = vinylFirstTargetChoice + static_cast<int>(simulantfx::vinyl::pressing);
+inline constexpr int motionFirstTargetChoice = vhsFirstTargetChoice + static_cast<int>(simulantfx::vhs::format);
+inline constexpr int wearFirstTargetChoice = motionFirstTargetChoice + static_cast<int>(simulantfx::motion::profile);
+inline constexpr int noiseFirstTargetChoice = wearFirstTargetChoice + static_cast<int>(simulantfx::wear::profile);
+inline constexpr int digitalFirstTargetChoice = noiseFirstTargetChoice + static_cast<int>(simulantfx::noise::profile);
+inline constexpr int toneFirstTargetChoice = digitalFirstTargetChoice + static_cast<int>(simulantfx::digital::profile);
+inline constexpr int dynamicsFirstTargetChoice = toneFirstTargetChoice + static_cast<int>(simulantfx::tone::profile);
+inline constexpr int creativeFirstTargetChoice = dynamicsFirstTargetChoice + static_cast<int>(simulantfx::dynamics::profile);
+inline constexpr int spaceFirstTargetChoice = creativeFirstTargetChoice + static_cast<int>(simulantfx::creative::timing);
+inline constexpr int echoFirstTargetChoice = spaceFirstTargetChoice + static_cast<int>(simulantfx::space::profile);
+inline constexpr int tapeAdvancedFirstTargetChoice = echoFirstTargetChoice + static_cast<int>(simulantfx::echo::profile);
+inline constexpr int tapeTargetChoice(std::size_t i) noexcept
+{
+    return i < simulantfx::tape::machine ? tapeFirstTargetChoice + static_cast<int>(i)
+        : tapeAdvancedFirstTargetChoice + static_cast<int>(i - simulantfx::tape::machine);
+}
+static_assert(tapeAdvancedFirstTargetChoice == 181);
+static_assert(tapeTargetChoice(simulantfx::tape::calibration) == 182);
+inline constexpr int vinylAdvancedFirstTargetChoice = tapeTargetChoice(simulantfx::tape::calibration) + 1;
+inline constexpr int vinylTargetChoice(std::size_t i) noexcept
+{
+    return i < simulantfx::vinyl::pressing ? vinylFirstTargetChoice + static_cast<int>(i)
+        : vinylAdvancedFirstTargetChoice + static_cast<int>(i - simulantfx::vinyl::pressing);
+}
+static_assert(vinylAdvancedFirstTargetChoice == 183);
+static_assert(vinylTargetChoice(simulantfx::vinyl::cartridge) == 184);
+inline constexpr int vhsAdvancedFirstTargetChoice = vinylTargetChoice(simulantfx::vinyl::cartridge) + 1;
+inline constexpr int vhsTargetChoice(std::size_t i) noexcept
+{
+    return i < simulantfx::vhs::format ? vhsFirstTargetChoice + static_cast<int>(i)
+        : vhsAdvancedFirstTargetChoice + static_cast<int>(i - simulantfx::vhs::format);
+}
+static_assert(vhsAdvancedFirstTargetChoice == 185);
+static_assert(vhsTargetChoice(simulantfx::vhs::deck) == 186);
+inline constexpr int motionAdvancedFirstTargetChoice = vhsTargetChoice(simulantfx::vhs::deck) + 1;
+inline constexpr int motionTargetChoice(std::size_t i) noexcept
+{
+    return i < simulantfx::motion::profile ? motionFirstTargetChoice + static_cast<int>(i)
+        : motionAdvancedFirstTargetChoice + static_cast<int>(i - simulantfx::motion::profile);
+}
+static_assert(motionAdvancedFirstTargetChoice == 187);
+static_assert(motionTargetChoice(simulantfx::motion::scrapeFlutter) == 188);
+inline constexpr int wearAdvancedFirstTargetChoice = motionTargetChoice(simulantfx::motion::scrapeFlutter) + 1;
+inline constexpr int wearTargetChoice(std::size_t i) noexcept
+{
+    return i < simulantfx::wear::profile ? wearFirstTargetChoice + static_cast<int>(i)
+        : wearAdvancedFirstTargetChoice + static_cast<int>(i - simulantfx::wear::profile);
+}
+static_assert(wearAdvancedFirstTargetChoice == 189);
+static_assert(wearTargetChoice(simulantfx::wear::cluster) == 190);
+inline constexpr int noiseAdvancedFirstTargetChoice = wearTargetChoice(simulantfx::wear::cluster) + 1;
+inline constexpr int noiseTargetChoice(std::size_t i) noexcept
+{
+    return i < simulantfx::noise::profile ? noiseFirstTargetChoice + static_cast<int>(i)
+        : noiseAdvancedFirstTargetChoice + static_cast<int>(i - simulantfx::noise::profile);
+}
+static_assert(noiseAdvancedFirstTargetChoice == 191);
+static_assert(noiseTargetChoice(simulantfx::noise::interference) == 192);
+inline constexpr int digitalAdvancedFirstTargetChoice = noiseTargetChoice(simulantfx::noise::interference) + 1;
+inline constexpr int digitalTargetChoice(std::size_t i) noexcept
+{
+    return i < simulantfx::digital::profile ? digitalFirstTargetChoice + static_cast<int>(i)
+        : digitalAdvancedFirstTargetChoice + static_cast<int>(i - simulantfx::digital::profile);
+}
+static_assert(digitalAdvancedFirstTargetChoice == 193);
+static_assert(digitalTargetChoice(simulantfx::digital::compand) == 194);
+inline constexpr int toneAdvancedFirstTargetChoice = digitalTargetChoice(simulantfx::digital::compand) + 1;
+inline constexpr int toneTargetChoice(std::size_t i) noexcept
+{
+    return i < simulantfx::tone::profile ? toneFirstTargetChoice + static_cast<int>(i)
+        : toneAdvancedFirstTargetChoice + static_cast<int>(i - simulantfx::tone::profile);
+}
+static_assert(toneAdvancedFirstTargetChoice == 195);
+static_assert(toneTargetChoice(simulantfx::tone::tilt) == 196);
+inline constexpr int dynamicsAdvancedFirstTargetChoice = toneTargetChoice(simulantfx::tone::tilt) + 1;
+inline constexpr int dynamicsTargetChoice(std::size_t i) noexcept
+{
+    return i < simulantfx::dynamics::profile ? dynamicsFirstTargetChoice + static_cast<int>(i)
+        : dynamicsAdvancedFirstTargetChoice + static_cast<int>(i - simulantfx::dynamics::profile);
+}
+static_assert(dynamicsAdvancedFirstTargetChoice == 197);
+static_assert(dynamicsTargetChoice(simulantfx::dynamics::adapt) == 198);
+inline constexpr int spaceAdvancedFirstTargetChoice = dynamicsTargetChoice(simulantfx::dynamics::adapt) + 1;
+inline constexpr int spaceTargetChoice(std::size_t i) noexcept
+{
+    return i < simulantfx::space::profile ? spaceFirstTargetChoice + static_cast<int>(i)
+        : spaceAdvancedFirstTargetChoice + static_cast<int>(i - simulantfx::space::profile);
+}
+static_assert(spaceAdvancedFirstTargetChoice == 199);
+static_assert(spaceTargetChoice(simulantfx::space::early) == 200);
+inline constexpr int echoAdvancedFirstTargetChoice = spaceTargetChoice(simulantfx::space::early) + 1;
+inline constexpr int echoTargetChoice(std::size_t i) noexcept
+{
+    return i < simulantfx::echo::profile ? echoFirstTargetChoice + static_cast<int>(i)
+        : i < simulantfx::echo::sync ? echoAdvancedFirstTargetChoice + static_cast<int>(i - simulantfx::echo::profile)
+        : 206 + static_cast<int>(i - simulantfx::echo::sync);
+}
+static_assert(echoAdvancedFirstTargetChoice == 201);
+static_assert(echoTargetChoice(simulantfx::echo::smear) == 202);
+inline constexpr int creativeAdvancedFirstTargetChoice = echoTargetChoice(simulantfx::echo::smear) + 1;
+inline constexpr int creativeTargetChoice(std::size_t i) noexcept
+{
+    return i < simulantfx::creative::timing ? creativeFirstTargetChoice + static_cast<int>(i)
+        : creativeAdvancedFirstTargetChoice + static_cast<int>(i - simulantfx::creative::timing);
+}
+static_assert(creativeAdvancedFirstTargetChoice == 203);
+static_assert(creativeTargetChoice(simulantfx::creative::pitch) == 205);
+static_assert(echoTargetChoice(simulantfx::echo::sync) == 206);
+static_assert(echoTargetChoice(simulantfx::echo::division) == 207);
+inline constexpr int transportPitchAmountTargetChoice = 208;
+static_assert(transportPitchAmountTargetChoice == static_cast<int>(targets.size()));
+inline constexpr int transportTargetChoice(int index) noexcept
+{
+    return index < 8 ? 11 + index : transportPitchAmountTargetChoice;
+}
+inline constexpr int mixTargetChoice = 1;
+inline constexpr int outputTargetChoice = 2;
+inline constexpr int sequencerAttackTargetChoice = 3;
+inline constexpr int sequencerReleaseTargetChoice = 4;
+inline constexpr int sequencerDepthTargetChoice = 5;
+inline constexpr int sequencerOffsetTargetChoice = 6;
+inline constexpr int sequencerStartTargetChoice = 7;
+inline constexpr int sequencerEndTargetChoice = 8;
+inline constexpr int sequencerGateShortTargetChoice = 9;
+inline constexpr int sequencerGateLongTargetChoice = 10;
+
+inline int targetChoiceForParameter(const juce::String& parameterId)
+{
+    for (size_t index = 0; index < targets.size(); ++index)
+        if (parameterId == targets[index].parameterId)
+            return static_cast<int>(index) + 1;
+    return 0;
+}
+
+inline juce::String targetName(int choice)
+{
+    if (choice <= 0 || choice > static_cast<int>(targets.size()))
+        return {};
+    return targets[static_cast<size_t>(choice - 1)].displayName;
+}
+
+inline juce::String stepParameterId(int step)
+{
+    return "seqStep" + juce::String(step + 1);
+}
+
+inline juce::String gateStepParameterId(int step)
+{
+    return "sequencerGateStep" + juce::String(step + 1);
+}
+
+inline GateStepMode gateStepModeFromChoice(float choice) noexcept
+{
+    return static_cast<GateStepMode>(juce::jlimit(
+        static_cast<int>(GateStepMode::off),
+        static_cast<int>(GateStepMode::rest),
+        static_cast<int>(std::lround(choice))));
+}
+
+inline float gateStepTarget(GateStepMode mode, float position,
+                            float shortLength, float longLength) noexcept
+{
+    position = juce::jlimit(0.0f, 1.0f, position);
+    shortLength = juce::jlimit(0.10f, 0.60f, shortLength);
+    longLength = juce::jlimit(0.65f, 0.95f, longLength);
+
+    switch (mode)
+    {
+        case GateStepMode::shortStep:
+            return position < shortLength ? 1.0f : 0.0f;
+        case GateStepMode::longStep:
+            return position < longLength ? 1.0f : 0.0f;
+        case GateStepMode::rest:
+            return 1.0f;
+        case GateStepMode::off:
+        default:
+            return 0.0f;
+    }
+}
+
+inline juce::String targetParameterId(int slot)
+{
+    return "seqTarget" + juce::String(slot + 1);
+}
+
+inline juce::String targetEnabledParameterId(int slot)
+{
+    return "seqTargetEnabled" + juce::String(slot + 1);
+}
+
+inline juce::String targetDepthParameterId(int slot)
+{
+    return targetParameterId(slot) + "_depth";
+}
+
+inline float applyTargetDepth(float canonicalSequenceValue, bool,
+                              float depth) noexcept
+{
+    // Both sequence displays share one canonical domain: 0.5 is
+    // neutral, Unipolar uses 0.5-1.0 and Bipolar uses 0.0-1.0. Moving towards
+    // that neutral point makes 0% hold the saved destination and 100% retain
+    // the established modulation exactly.
+    canonicalSequenceValue = juce::jlimit(
+        0.0f, 1.0f, canonicalSequenceValue);
+    depth = juce::jlimit(0.0f, 1.0f, depth);
+    return 0.5f + (canonicalSequenceValue - 0.5f) * depth;
+}
+
+inline double beatsForRate(int rateIndex) noexcept
+{
+    constexpr std::array<double, rateChoiceCount> beats
+    {
+        1.0 / 32.0, 1.0 / 24.0, 1.0 / 16.0, 1.0 / 12.0,
+        1.0 / 8.0, 1.0 / 6.0, 1.0 / 4.0, 1.0 / 3.0,
+        1.0 / 2.0, 2.0 / 3.0, 1.0, 4.0 / 3.0, 2.0, 4.0
+    };
+    return beats[static_cast<size_t>(juce::jlimit(
+        0, rateChoiceCount - 1, rateIndex))];
+}
+
+inline unsigned hash(unsigned value) noexcept
+{
+    value ^= value >> 16;
+    value *= 0x7feb352dU;
+    value ^= value >> 15;
+    value *= 0x846ca68bU;
+    value ^= value >> 16;
+    return value;
+}
+
+inline int greatestCommonDivisor(int left, int right) noexcept
+{
+    while (right != 0)
+    {
+        const int remainder = left % right;
+        left = right;
+        right = remainder;
+    }
+    return left;
+}
+
+inline int randomOffset(int tick, int length) noexcept
+{
+    if (length <= 1)
+        return 0;
+    const int shuffle = tick / length;
+    const int position = tick % length;
+    const unsigned seed = hash(static_cast<unsigned>(length * 131
+                                                     + shuffle * 977));
+    int stride = 1 + static_cast<int>(seed
+        % static_cast<unsigned>(length - 1));
+    while (greatestCommonDivisor(stride, length) != 1)
+        stride = stride % (length - 1) + 1;
+    const int offset = static_cast<int>(
+        hash(static_cast<unsigned>(length) ^ 0x9e3779b9U)
+        % static_cast<unsigned>(length));
+    return (offset + (shuffle & 1) + position * stride) % length;
+}
+
+struct Position
+{
+    int current = 0;
+    int previous = 0;
+    float fraction = 0.0f;
+};
+
+inline Position positionForPhase(double phase, int length,
+                                 Direction direction) noexcept
+{
+    length = juce::jmax(1, length);
+    const int cycleLength = direction == Direction::bounce && length > 1
+                          ? 2 * (length - 1)
+                          : direction == Direction::random ? length * 8
+                          : length;
+    phase = std::fmod(phase, static_cast<double>(cycleLength));
+    if (phase < 0.0)
+        phase += static_cast<double>(cycleLength);
+    const int tick = juce::jlimit(
+        0, cycleLength - 1, static_cast<int>(std::floor(phase)));
+    const auto offsetAt = [=](int value)
+    {
+        value = (value % cycleLength + cycleLength) % cycleLength;
+        if (direction == Direction::reverse)
+            return length - 1 - value;
+        if (direction == Direction::bounce && value >= length)
+            return cycleLength - value;
+        if (direction == Direction::random)
+            return randomOffset(value, length);
+        return value;
+    };
+    return { offsetAt(tick), offsetAt(tick - 1),
+             static_cast<float>(phase - std::floor(phase)) };
+}
+
+inline float transition(float previous, float current, float position,
+                        float attack, float release) noexcept
+{
+    previous = juce::jlimit(0.0f, 1.0f, previous);
+    current = juce::jlimit(0.0f, 1.0f, current);
+    if (std::abs(current - previous) <= 0.0001f)
+        return current;
+    const float amount = juce::jlimit(
+        0.0f, 1.0f, current >= previous ? attack : release);
+    if (amount <= 0.000001f)
+        return current;
+    const float progress = juce::jlimit(0.0f, 1.0f, position / amount);
+    const float eased = 1.0f - (1.0f - progress) * (1.0f - progress);
+    return previous + eased * (current - previous);
+}
+
+inline float applyDepthOffset(float value, float minimum, float maximum,
+                              float depth, float offsetAmount,
+                              bool bipolar) noexcept
+{
+    value = juce::jlimit(0.0f, 1.0f, value);
+    minimum = juce::jlimit(0.0f, 1.0f, minimum);
+    maximum = juce::jlimit(minimum, 1.0f, maximum);
+    depth = juce::jlimit(-1.0f, 1.0f, depth);
+    offsetAmount = juce::jlimit(-1.0f, 1.0f, offsetAmount);
+    const float lowerLimit = bipolar ? -1.0f : 0.0f;
+    const auto toWorking = [lowerLimit](float input)
+    {
+        return juce::jlimit(lowerLimit, 1.0f, 2.0f * input - 1.0f);
+    };
+    const auto fromWorking = [](float input)
+    {
+        return juce::jlimit(0.0f, 1.0f, 0.5f * (input + 1.0f));
+    };
+    float workingValue = toWorking(value);
+    float workingMinimum = toWorking(minimum);
+    float workingMaximum = toWorking(maximum);
+    const float excursion = bipolar
+        ? juce::jmax(std::abs(workingMinimum),
+                     std::abs(workingMaximum))
+        : workingMaximum;
+    float scale = depth <= 0.0f ? 1.0f + depth : 1.0f;
+    if (depth > 0.0f && excursion > 0.000001f)
+        scale = 1.0f + depth * (1.0f / excursion - 1.0f);
+    workingValue *= scale;
+    workingMinimum *= scale;
+    workingMaximum *= scale;
+    const float offset = offsetAmount >= 0.0f
+        ? offsetAmount * (1.0f - workingMaximum)
+        : (-offsetAmount) * (lowerLimit - workingMinimum);
+    return fromWorking(workingValue + offset);
+}
+
+inline float evaluate(
+    const std::array<float, stepCount>& steps,
+    double phase, int firstStep, int lastStep, Direction direction,
+    float attack, float release, int* activeStep = nullptr) noexcept
+{
+    firstStep = juce::jlimit(0, stepCount - 1, firstStep);
+    lastStep = juce::jlimit(firstStep, stepCount - 1, lastStep);
+    const auto position = positionForPhase(
+        phase, lastStep - firstStep + 1, direction);
+    const int currentStep = firstStep + position.current;
+    const int previousStep = firstStep + position.previous;
+    if (activeStep != nullptr)
+        *activeStep = currentStep;
+    return transition(steps[static_cast<size_t>(previousStep)],
+                      steps[static_cast<size_t>(currentStep)],
+                      position.fraction, attack, release);
+}
+
+inline std::array<float, stepCount> makeWaveform(Waveform waveform,
+                                                 bool bipolar) noexcept
+{
+    std::array<float, stepCount> result {};
+    const int preset = static_cast<int>(waveform);
+    const bool doubled = (preset & 1) != 0;
+    const int shape = preset / 2;
+    const int period = doubled ? stepCount / 2 : stepCount;
+    for (int step = 0; step < stepCount; ++step)
+    {
+        const int local = step % period;
+        const float phase = static_cast<float>(local)
+                          / static_cast<float>(period);
+        float value = 0.0f;
+        if (shape == 0)
+            value = static_cast<float>(local) / static_cast<float>(period - 1);
+        else if (shape == 1)
+            value = 1.0f - static_cast<float>(local)
+                          / static_cast<float>(period - 1);
+        else if (shape == 2)
+            value = 0.5f + 0.5f * std::sin(
+                juce::MathConstants<float>::twoPi * phase);
+        else if (shape == 3)
+            value = 1.0f - std::abs(2.0f * phase - 1.0f);
+        else if (shape == 4)
+            value = phase < 0.25f ? 1.0f : 0.0f;
+        else if (shape == 5)
+            value = phase < 0.50f ? 1.0f : 0.0f;
+        else
+            value = phase < 0.75f ? 1.0f : 0.0f;
+        result[static_cast<size_t>(step)] = bipolar
+            ? juce::jlimit(0.0f, 1.0f, value)
+            : 0.5f + 0.5f * juce::jlimit(0.0f, 1.0f, value);
+    }
+    return result;
+}
+}

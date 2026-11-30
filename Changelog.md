@@ -1,0 +1,475 @@
+## v0.29.5 — Sequencer target heading colours (2026-11-30)
+
+- Match assigned `::` parameter headings to the actual HUE/SAT/LUM step-display colour, including TAPESTOP custom headings and radio groups.
+- Restore normal grey TAPESTOP amount headings when unassigned; retain envelope-coloured rotary indicators.
+- Refresh assignment colours using the actual target choice values, including hidden contextual controls. Disabled but still assigned slots retain their assignment colour; existing control dimming is unchanged.
+- No DSP, parameter, schema, or geometry changes.
+
+## v0.29.4 — TAPESTOP quick controls (2026-11-30)
+
+- Added PITCH AMT (0–100%, default 100%), scaling signed speed about normal playback speed; target 208 appended and schema 28.
+- Moved the contextual envelope amount and DRIVE, FLUX, WOW to a compact row beneath PLAY; the amount knob and heading match the selected envelope LED. CHARACTER retains FLUTTER, MUTE AT and BLEND, with the same quick controls available. No duplicated parameters or controls.
+- Existing envelope colours, other engines and both sequencers unchanged. Windows build, PHI visuals, listening and automation remain unverified.
+
+## v0.29.3 — TAPESTOP travel colours (2026-11-30)
+
+- Restore the original direction-dependent horizontal TRAVEL fill: red for STOP, green for START, neutral grey when idle. Keep the vertical position marker and its legend blue (#73B8D1).
+- No DSP, parameter or other GUI changes.
+
+## v0.29.2 — TAPESTOP trace and defaults (2026-11-30)
+
+- Draw the red actual-speed trace above both curves and handles in all three envelope views; retain the trace visibility setting and pitch scale.
+- Match the header TRAVEL marker, bar and legend to the timing bar blue (#73B8D1); STOP/START direction text remains red/green.
+- Use the lit LED colours for the three envelope tab labels, regardless of enable state.
+- Set MUTE AT factory default to 100% and activate all nine internal points on both curves of every envelope by default. Preserve the linear default shapes, existing saved settings, and editing gestures.
+- No audio algorithm, parameter ID, sequencer or state schema changes.
+
+## v0.29.1 — TAPESTOP cursor and trace; VHS heading (2026-11-30)
+
+- Restrict the TAPESTOP envelope crosshair to the graph; use the normal pointer over the PITCH, FILTER and VOLUME buttons.
+- Restore the original red playback-speed trace (#FF3D3D, 72% alpha, 1.6 px). Preserve the three envelope colours and STOP/START direction colours.
+- Restore the standard 10.5 px bold BANDWIDTH knob heading; widen only its label to fit the left-hand :: marker without changing knob positions or other labels.
+- No DSP, parameter, preset schema or sequencer changes.
+
+## v0.29.0 — TAPESTOP envelope redesign (2026-11-30)
+
+- Replaced the separate global pitch Envelope and fixed-grid five-point curves with six independently editable curves across three enabled PITCH, FILTER and VOLUME tabs. Existing envelope colours retained. Five default internal points, up to nine per curve; X/Y movement, add/remove and per-segment bend.
+- PITCH supports signed read-head speed -100% to +200%, including reverse and stationary playback, bounded to valid recorded history. Filter and volume remain independent; existing MUTE AT, character and local blend retained. Trace shows actual speed. The fixed endpoints and original transition timings remain.
+- STOP red and START green direction controls, icons, timing markers and header; sequencer START renamed BEGIN. Internal direction and sequencer IDs retained.
+- Fit VHS BANDWIDTH heading with its drag marker. No other engine changes. Existing 207 shared modulation targets and both sequencers unchanged; development schema 27 rejects obsolete development states.
+
+## v0.28.0 — All effect headers and PLAYBACK divisions (2026-11-30)
+
+- Removed unused ECHO total and PLAYBACK grain local variables causing C4189.
+- Standardised plot-based header legend width and equal divider clearances; increased readout heading size and contrast. Preserved VINYL disc.
+- Added 1/32 and 1/16T PLAYBACK divisions, sorted shortest to longest; default remains 1/4. Existing 50–4000 ms limits remain. Development schema 26; parameter and target IDs unchanged.
+- Added contextual TAPE, VHS, MOTION, WEAR, NOISE, DIGITAL, TONE and TAPESTOP displays. Settings diagrams/linear wet response, not fabricated live waveform measurements; TAPESTOP uses existing actual transition and gate telemetry. Repaint only selected visible header. No changes to other audio engines.
+
+## v0.27.1 — ECHO/PLAYBACK display build fix (2026-11-30)
+
+- Fix missing processor getCurrentBpm accessor. Publish existing audio-callback tempo via a lock-free atomic float; initial value 120 BPM, last queried tempo retained when not queried. No additional host tempo queries and no DSP changes.
+- Repaint ECHO and PLAYBACK header schematics using the existing visible-editor 30 FPS timer. These are parameter-derived diagrams, not measured playhead or captured audio displays.
+- Restore Windows CRLF in the build script. Preset schema and sequencer targets unchanged.
+
+## v0.27.0 — Echo and Playback contextual header displays (2026-11-30)
+
+- Moved the PLAYBACK SYNC LED/label to the right of the LENGTH/DIVISION control, aligned to the knob centre for a less cramped layout.
+- Added a contextual ECHO header display showing up to three playback heads, feedback path, smear trail, instability indication, and TIME/DIV readout.
+- Added a contextual PLAYBACK header display showing the source timeline, active capture/playback zone, head position, seam crossfade guides, current mode, and current free/synced duration.
+- Preserved the earlier VINYL, DYNAMICS and SPACE header displays and all audio processing unchanged.
+
+## v0.26.1 — ECHO timing and PLAYBACK contextual controls (2026-11-30)
+
+- ECHO: exact two-row order with HEADS at bottom-left. Added independent green SYNC LED below TIME/DIVISION, nine note lengths, host BPM fallback and preallocated 4.03-second delay history per channel. Free timing and original ECHO DSP retained. Targets 206–207 appended, schema 25.
+- PLAYBACK: replace FREE/SYNC radio group with green SYNC LED and co-located LENGTH/DIVISION dials. Dim mode-inapplicable controls; saved values remain independently editable. No PLAYBACK DSP change. SYNC can be assigned in the shared target list; MIDI Learn remains available.
+
+- Standalone C++17 and ASan/UBSan: 2,850,750 sample-exact free ECHO stereo comparisons, 52 synced onset/tempo-change tests at 44.1/48/96/192 kHz, and mode applicability/fallback checks passed. After changing BPM the existing floating-point smoothing settles within 0.16 ms of the nominal delay in the tested cases. All 205 prior target IDs remain intact; all 207 IDs are unique and the ECHO/PLAYBACK mappings compile. Actual Windows VST3 compilation, PHI visuals, listening, automation and CPU usage remain unverified.
+
+## v0.26.0 — Advanced PLAYBACK (2026-11-30)
+
+- Added TIMING (FREE/SYNC using the approved Dusk radio style), DIVISION (nine note lengths) and independent Stretch PITCH (±12 semitones). FREE preserves the original rolling playback algorithms; synced capture uses host BPM independently of the modulation sequencer, with 120 BPM fallback and a 50–4000 ms bounded window. Sync is duration matching, not beat-grid capture quantisation.
+- Synced Loop uses pre-roll overlap to retain the capture-length repeat period rather than shorten it by the crossfade. Held audio may need recapturing after changing tempo or capture length. Preallocated history increases from five to nine seconds per channel; FREE keeps its original logical five-second history. No realtime allocations.
+- Centred eleven-control layout, preserving the approved radio renderer, left-hand drag marker, host automation, MIDI Learn and modulation targets. Appended target IDs 203–205; state schema 24. No changes to other audio modules or either sequencer's behaviour.
+- Standalone strict C++17 and ASan/UBSan passed: 3,600,000 exact original stereo sample pairs across nine FREE modes, four pitch-impact cases, sixteen synced-loop period tests, 1,024 automation stress blocks, dry blend and mono at 44.1/48/96/192 kHz. Compiled target-map checks preserve all 202 previous assignments. Windows VST3 build and host validation pending.
+
+## v0.25.1 — ECHO integration build correction (2026-11-30)
+
+- Corrected ECHO target mapping: PROFILE and SMEAR occupy 201/202; previous 200 assignments retained. Added named profile formatting and parsing.
+- Reserved a separate grid cell for HEADS. Corrected SPACE legend width, graph bounds and refresh; response uses profile size/decay/diffusion/spring/grain settings. No audio engine changes or schema increment from v0.25.0.
+
+## v0.25.0 — Space display and advanced Echo (2026-11-30)
+
+- Added a live SPACE header display in the top header area, showing PRE, EARLY, TAIL and SPRING contributions with a DECAY readout.
+- Used a clearer red SPRING trace and matched the left and right separator spacing around the central graph.
+- Expanded ECHO with six profiles (Neutral, Tape, Studio, BBD, Oil Can, Digital) and a new SMEAR control, while preserving the previous sound when PROFILE is Neutral and SMEAR is zero.
+- Reworked the ECHO panel layout to fit the expanded sixteen-control set while retaining the Dusk-style HEADS radio selector.
+
+## v0.24.0 — Advanced SPACE and DYNAMICS separator alignment (2026-11-30)
+
+- Added six creative SPACE profiles (Neutral, Room, Hall, Plate, Spring, Digital), independent EARLY stereo reflection taps and a sixteen-knob layout. Neutral with EARLY at zero preserves the original DSP. PRE precedes both early and late reflections; extra delay history is preallocated, and reads are skipped at zero EARLY.
+- Appended modulation targets 199/200, with all existing 198 target assignments unchanged; updated unreleased state schema to 22. PROFILE is a stepped knob, consistent with Simulant's choice-count rule.
+- Moved the left DYNAMICS separator two design pixels left for equal five-pixel inner clearances. No change to header size, waveform size or DSP.
+- Standalone C++17 checks at 44.1/48/96/192 kHz: 320,000 exact original stereo sample pairs, 64 control comparisons, 60 level-matched profile comparisons, 384 extreme combinations, 2,048 automation stress blocks, PRE/early onset, mono, silence and dry blend. Reduced ASan/UBSan suite passed (96 extreme combinations, 256 stress blocks and all control/profile/neutral checks). Target mapping, source comparison and archive integrity verified. Windows build, PHI visuals/listening, measured CPU and shutdown remain unverified.
+
+## v0.23.4 — Dynamics display legend separator and ceiling line (2026-11-30)
+
+- Changed the DYNAMICS header CEIL guide from a dotted lilac line to a clearer solid red line.
+- Updated the CEIL legend colour to match the red guide line.
+- Added a left-hand vertical separator between the legend column and the waveform display, matching the existing right-hand separator beside the GR readout.
+- Preserved the vertical legend layout, waveform height, DSP, and all unrelated GUI changes.
+
+## v0.23.3 -- DYNAMICS display legend layout (2026-11-30)
+
+- Stack IN, OUT, GR and CEIL vertically on the left; expand the waveform plot from 29 to 37 design pixels in height, preserving the existing 314 x 43 border and right-hand GR readout.
+- Geometry and source-diff checks passed. Windows build and PHI visual verification pending. No DSP, history, parameter or selector changes.
+
+## v0.23.2 -- DYNAMICS display build fix (2026-11-30)
+
+- Explicitly capture the waveform radius in the amplitude lambda, correcting MSVC C3493 and its associated cascading errors in PluginEditor.cpp. No change to display geometry, DSP, parameters or selector spacing.
+- Isolated C++17 lambda compile and numerical checks passed; Windows VST3 rebuild remains unverified.
+
+## v0.23.1 — DYNAMICS history display and selector spacing (2026-11-30)
+
+- Add contextual three-second input/output peak-envelope history, combined compressor and sample-peak limiter reduction trace/readout and current internal ceiling reference. Collect only when requested by the visible DYNAMICS editor and enabled; fixed-size lock-free tagged history, no audio-thread allocation. Displayed output is local to the module; ceiling precedes trim and blend. No change to audio arithmetic or preset schema.
+- Increase the vertical gap between module selectors from 3 to 4 design pixels and move the right column, including LEDs, 5 pixels right; retain button sizes, left column and surrounding panel.
+- Strict standalone C++17 regression at 44.1/48/96/192 kHz: 160,000 exact sample-pair comparisons against v0.23.0 with observation on/off, mono/stereo and changing controls. History timing, values, wraparound, disable/reopen and concurrent-reader checks passed; ASan/UBSan passed. Windows build, PHI visuals, actual CPU and shutdown unverified.
+
+## v0.23.0 — Advanced DYNAMICS (2026-11-30)
+
+- Add six compressor response profiles (Neutral, VCA, Optical, FET, Vari-Mu, Tape), varying effective timing, ratio, knee, detector balance and threshold. Creative response approximations, not measured hardware or circuit models. Profile coefficients calculated on control changes and smoothed.
+- Add ADAPT (0–100%) for program-dependent release based on sustained gain reduction, up to four times slower recovery relative to the effective release coefficient. Neutral with zero ADAPT preserves original compression exactly. No allocations or new buffers; retain inactive-engine fade/sleep.
+- Arrange sixteen full-size controls with BLEND last; append sequencer targets 197/198, retain the previous 196 IDs, development schema 21. Other DSP, shared GUI and Template unchanged.
+- Standalone strict C++17 tests at 44.1/48/96/192 kHz: 160,000 exact original stereo sample pairs including non-default and mono settings, 64 individual control comparisons, 60 level-matched profile comparisons, 1,536 extreme combinations, 2,048 automation stress blocks, dry blend, silence and adaptive recovery. Full ASan/UBSan passed. Extracted target-table compile, uniqueness, old-ID comparison and DYNAMICS mapping passed. Positive OUTPUT can exceed the pre-output sample-peak ceiling, as before. Windows VST3 compilation, PHI listening/GUI/automation, CPU and shutdown remain unverified.
+
+## v0.22.0 — Advanced TONE (2026-11-30)
+
+- Add six independent response profiles (Neutral, Speaker, Radio, Cassette, Telephone, Horn) with cascaded high/low-pass filters, broad midrange emphasis and modest gain compensation. Add bipolar TILT (−12 to +12 dB) around 1 kHz, applied after the profile. Creative responses, not measured hardware models. Neutral and zero TILT preserve the original EQ arithmetic exactly at settled settings. Profile coefficients cached on selection changes, smoothly interpolated; inactive profile and tilt paths do not filter audio. No new audio-thread allocation.
+- Arrange sixteen full-size knobs, retain vertically paired EQ frequency/gain controls. Append modulation targets 195/196, retain preceding 194 IDs; development schema 20, no migration. Other DSP and shared GUI unchanged.
+- Standalone C++17 tests at 44.1/48/96/192 kHz: 160,000 exact original stereo sample comparisons (including non-default settings and mono), 64 control-impact comparisons, 60 level-matched profile comparisons, 1,536 finite extreme combinations, 2,048 automation stress blocks, mono, dry blend, silence and tilt direction. Full ASan/UBSan and extracted target-table mapping passed. Stacked extreme EQ boosts can exceed unity; adjust OUTPUT. Windows VST3 build, PHI listening/GUI, automation, CPU and shutdown unverified.
+
+## v0.21.0 — Advanced DIGITAL (2026-11-29)
+
+- Add six creative converter profiles (Neutral, Sampler, Arcade, Voice, Converter and Codec) with different effective clocks, aliasing, sample reconstruction and bandwidth; Voice and Codec also use companding. These are not measured hardware or actual compression codecs.
+- Add COMPAND, a matched rational compressor/expander surrounding the quantiser; redistributes resolution toward quiet samples while creating coarser high-level steps. Dither, bias and errors occur in the encoded domain. No additional audio-thread allocations or logarithmic operations. Profile coefficients and companding amount smooth using existing control smoothing.
+- Neutral with COMPAND zero retains original digital arithmetic; independently fade/sleep the DIGITAL engine as before. Arrange sixteen full-size knobs, append sequencer targets 193/194 and retain all 192 previous IDs. Development schema 19; no migration. Other DSP and GUI unchanged.
+- Standalone strict C++17 checks at 44.1/48/96/192 kHz: 160,000 exact factory stereo sample pairs plus 48,000 exact non-default Neutral pairs, 64 control impacts, 60 level-matched profile pairs, 3,072 extreme combinations, 2,048 random automation blocks, dry blend, mono and zero-input factory silence. Full ASan/UBSan passed, as did compilation of the extracted target table and all module parameter mappings. Windows JUCE/VST3 build, PHI listening, GUI, CPU and shutdown unverified.
+
+## v0.20.0 — Advanced NOISE (2026-11-29)
+
+- Add six independent noise-source profiles (Neutral, Tape, Vinyl, CRT, Radio and Machine) that modify hiss spectrum, effective noise bandwidth, component strengths and electronic interference carrier pitch. Profiles do not enable noise components or change the visible control positions.
+- Add INTERF, a separate electronic carrier with mains-related amplitude modulation, slow frequency variation and a second harmonic. Retain exact Neutral factory output and smooth profile coefficients; no new audio-thread allocations. The interference oscillator runs only when its amount is nonzero (including the smoothing tail).
+- Arrange sixteen full-size NOISE knobs; append sequencer targets 191/192, preserving all 190 previous assignments. Development preset/state schema 18. Keep inactive-engine sleep/fade and all unrelated modules, radio styling and gradients unchanged.
+- Standalone C++17 tests at 44.1/48/96/192 kHz: 160,000 exact factory stereo sample pairs, 64 individual control-impact comparisons, 60 level-matched profile comparisons with default hiss only, 768 extreme combinations, 2,048 automation stress blocks, mono, dry blend and zero-noise silence. Reduced ASan/UBSan regression and extracted target-table compilation/mapping checks passed. Creative approximations, not measured equipment models. Windows VST3 build, PHI listening/GUI/automation, CPU and shutdown remain unverified.
+
+## v0.19.0 — Advanced WEAR (2026-11-29)
+
+- Add six physical damage profiles (Neutral, Oxide, Creased, Splice, Aged and Worn), varying effective dropout timing, depth, recovery, tonal loss and damage response independently of the visible control positions.
+- Add CLUSTER for up to four consecutive dropout events separated by short gaps; strengthen the upper ranges of DAMAGE, SCRAPE and FLAKE. Retain exact neutral factory output and bounded event timing.
+- Arrange sixteen full-size WEAR knobs; append sequencer targets 189/190, retain existing 188 target IDs, bump development state schema to 17. Keep the existing inactive-engine sleep/fade and preallocated processing.
+- Scope the two-or-three-option radio rule explicitly to Simulant. Template and other modules unchanged.
+- Standalone C++17 tests at 44.1/48/96/192 kHz: 160,000 exact factory stereo sample pairs, 64 control-impact comparisons, 60 profile comparisons, 512 extreme cases, 2,048 stress blocks, mono, dry blend and factory silence. Reduced ASan/UBSan run and extracted target-table compilation passed. Windows/PHI compilation, visuals, listening, automation, CPU and shutdown remain unverified.
+
+## v0.18.8 — RPM and HEADS radio selectors (2026-11-29)
+
+- Replace only the VINYL RPM and ECHO HEADS knobs with the approved Dusk radio groups in their existing grid cells. Preserve original choice values, parameter IDs, MIDI Learn, host automation, sequencer assignment and animation.
+- Document the two-or-three-option rule for future effect parameters; four or more options use a stepped knob or dropdown. Preserve existing VHS layout, DSP, gradients and all other controls.
+- Static source and archive checks; Windows compilation and PHI verification pending.
+
+## v0.18.7 — VHS heading centring (2026-11-29)
+
+- Centre MODE and FIELD captions above the visible radio option groups using measured text widths; retain SPEED's existing alignment.
+- Move each left-hand :: marker together with its caption. Preserve radio styling, row geometry, gradient, all parameter wiring and DSP.
+- Source comparison and archive checks; Windows compilation and PHI visual verification pending.
+
+## v0.18.6 — Exact Dusk radio styling (2026-11-29)
+
+- Use the actual Dusk v1.29.1 compactFilterRadio drawing operations and typography: 10.5 px bold headings, 9 px bold option labels, 10 px ring, 18 px rows at 20 px pitch. Preserve left-aligned headings and equal first-row positions.
+- Keep sequencer drag markers to the left of parameter captions. Preserve existing parameter bindings, DSP and theme gradient.
+- Source comparison and archive checks; Windows compilation and PHI visual verification pending.
+
+## v0.18.5 — Radio typography and heading alignment (2026-11-29)
+
+- Reduce shared radio heading and option text from 10.5 to 9 px, retaining the same bold grey font, ring/dot dimensions, amber and row pitch. Left-align group headings with the indicator ring.
+- Darken the continuous silver-grey panel gradient endpoints from #DADCDB/#7A7C7B to #595B5A/#323433 for legible information-strip tooltips. Retain the silver accent, independent panel clipping, artwork and theme behaviour.
+- Preserve the existing VHS radio row alignment and sequencer drag markers.
+- No DSP or parameter changes. Static source/geometry and archive checks; Windows build and PHI visual verification pending.
+
+## v0.18.4 - VHS radio row alignment (2026-11-28)
+
+- Align MODE, SPEED and FIELD options to the same top row and 17 px row pitch, leaving the third row empty in the two-option groups. Preserve radio styling, parameter wiring and DSP.
+
+## v0.18.3 — Ring-and-dot radios and continuous theme gradient (2026-11-28)
+
+- Replace solid VHS option LEDs with a shared Dusk-reference ring-and-dot renderer, amber #FFAD42 and bold grey option text. Replace the blue THEME accent with a silver-grey gradient (#DADCDB to #7A7C7B) over the full expanded panel height; use #AAACAB for the accent bar and theme-linked indicators. Preserve separate panel clipping, artwork alignment and all DSP, parameter IDs and sequencers.
+- Static source comparison and geometry checks; Windows compilation and PHI visual verification pending. Exact Dusk source unavailable; reconstructed from supplied reference.
+
+## v0.18.2 — Compact radio style and shared panel gradient mapping (2026-11-28)
+
+- Updated the VHS MODE, SPEED and FIELD option groups to use a more compact amber LED radio style, matching the desired reference appearance more closely.
+- Added shared compact-radio rendering support for short mutually exclusive option lists without affecting other toggle-button styles.
+- Adjusted the main panel artwork mapping so the upper surround continues naturally into the lower panel instead of restarting the same gradient.
+- Preserved all VHS DSP, profile refinements, VINYL header work, MOTION, and every other module.
+
+## v0.18.1 — VHS radio controls and profile audibility (2026-11-28)
+
+- Replace VHS MODE, SPEED and FIELD rotaries with three mutually exclusive amber radio LED groups at the left of the top row. Retain original parameter IDs, MIDI Learn group targets, draggable headings, sequencer animation and host/preset values. Retain thirteen full-size rotary controls in the same two-row grid.
+- Strengthen independent FORMAT and DECK character through wider bandwidth, bass loss, saturation, stereo separation, broad midrange contour and compression differences. No added noise at zero HISS/TRACKING. Preserve VHS/Home factory-default processing; smooth changes and bound combined saturation/contour/compression. Original creative audio-domain approximations, not measured hardware emulations.
+- Strict C++17 standalone tests at 44.1/48/96/192 kHz: 64 control-impact comparisons, 64 profile comparisons, 960 extreme combinations, 2,048 automation blocks, 80,000 exact default stereo sample pairs; 128/128 level-matched profile comparisons improved versus v0.18.0 in both MODE settings (smallest relative RMS difference 0.00919 to 0.06285 on the test signal). Reduced ASan/UBSan regression passed (256 automation blocks). Parameter schema 16, all target IDs and MOTION unchanged. Windows build, PHI controls, listening and actual CPU/shutdown remain unverified. Resources excluded.
+
+## v0.18.0 — Advanced MOTION profiles and scrape flutter (2026-11-28)
+
+- Add six mechanical motion profiles: Neutral, Reel, Cassette, Turntable, VHS and Worn. Profiles independently shape wow, flutter, random drift/flux and periodic harmonic content without changing the user controls.
+- Add SCR FLUT for fast contact-related pitch modulation (24–50 Hz by profile); extend the upper ranges of WOW, FLUTTER, DRIFT and FLUX progressively while preserving modest Neutral settings. Smooth profile transitions, preallocate a 110 ms history, and retain the existing sleep/fade behaviour.
+- Sixteen full-size knobs, with related depth/rate controls vertically aligned. Append modulation targets 187/188; existing 186 IDs and both sequencers retained. Development state schema 16. No other DSP or shared GUI changes.
+- Standalone strict C++17 regression at 44.1/48/96/192 kHz: 64 control-impact comparisons, 60 pairwise profile comparisons, 768 extreme-setting combinations, 2,048 automation blocks, 160,000 exact factory-default stereo sample pairs, dry/zero-depth/silence and mono tests passed. Reduced ASan/UBSan (256 automation blocks) and extracted target-table checks passed. Windows build, PHI listening, GUI, CPU and shutdown remain unverified. Resources excluded.
+
+## v0.17.0 — Advanced VHS format and deck profiles (2026-11-28)
+
+- Add FORMAT (VHS, S-VHS, VHS-C, Video8, Hi8) and DECK (Home, Studio, Portable, Worn) with independent audio-domain bandwidth, bass loss, saturation, mechanical susceptibility, noise and stereo separation characteristics. Retain MODE, SPEED and FIELD as independent choices; not calibrated hardware emulations.
+- Extend upper ranges of DRIVE, COMP, bandwidth loss, head switching, jitter, hiss and dropouts; smooth profile changes and retain preallocated history. Default VHS/Home sound matches the previous engine in 80,000 tested stereo sample pairs.
+- Sixteen full-size knobs; append modulation targets 185 and 186, preserving existing 184 target IDs and both sequencers. Schema 15 replaces older unreleased states. No other DSP or GUI changes, including VINYL contextual display.
+- Standalone C++17 strict-warning checks: 64 control-impact comparisons, 64 pairwise profile comparisons, 960 extreme combinations, 2,048 automation blocks, exact dry/silence at 44.1/48/96/192 kHz; reduced ASan/UBSan (256 automation blocks, all profile/extreme comparisons) and extracted target-table compilation passed. Windows build, PHI listening, GUI, CPU and shutdown remain unverified. Resources excluded.
+
+## v0.16.4 - Vinyl dust accent (2026-11-28)
+
+- Use the existing HOST SYNC LED green (#55C96B) for the VINYL DUST knob ring/indicator and disc dust marks. No DSP or other GUI changes.
+
+## v0.16.3 - Vinyl colour build fix (2026-11-28)
+
+- Replace three invalid constexpr juce::Colour declarations with ordinary const values, resolving MSVC C2131. All accent values and drawing behaviour are unchanged. Restore Windows CRLF batch line endings.
+- Static source and archive checks passed; Windows compilation and PHI verification pending. Resources excluded.
+
+## v0.16.2 — Vinyl header colour relationships (2026-11-28)
+
+- Changed the VINYL header so SKIP-related status text, retrace bar and retrace disc arc use a lilac accent, while the playback position lines continue to follow the current Simulant theme accent.
+- Changed the rotating scratch marker to match the SCRATCH knob accent and changed the dust markers to a dedicated DUST accent.
+- Assigned matching knob ring/indicator colours to the VINYL DUST, SCRATCH and SKIP controls so the header display and the related controls read as one linked visual system.
+- Preserved all VINYL DSP, retrace behaviour, modulation targets and all unrelated modules.
+
+## v0.16.1 - Stronger vinyl retrace and live header (2026-11-28)
+
+- SKIP now replays a sustained section of the preceding revolution, with 10 ms seam fades and full replacement within the window from 25% upward. The 100% locked groove is unchanged.
+- Add a read-only contextual VINYL display in the existing header gap beside the logo (314 x 43 design pixels), driven by a packed atomic audio-thread snapshot. Show groove position, retrace window, replay amount, buffering and lock status, and dust/scratch markers during unlocked playback. Leave other modules and TapeStopper graphics unchanged.
+- Standalone strict C++17 regression: 96 retrace/display checks, 64 control comparisons, 144 profile comparisons, 504 extremes, 2048 automation blocks, 12 dust timing checks, 24 lock/release checks, 24 RPM change checks, 80000 exact default sample pairs, at 44.1/48/96/192 kHz. Sanitizer run timed out; Windows compilation and PHI visual/listening/CPU/shutdown testing pending. No parameter/schema changes. Resources excluded.
+
+## v0.16.0 — Advanced Vinyl: surface wear and locked grooves (2026-11-28)
+
+- SKIP 0–99% progressively extends the crossfaded previous-revolution retrace; 100% displays Lock and freezes a one-revolution segment in the existing preallocated ring once sufficient history exists. 10 ms loop seam overlap, 20 ms engage/release fades, RPM-scaled playback and warp. Lower to 99% or less to release; reset invalidates captured audio. No audio-thread buffer copies or allocations. Captured audio is not saved, and the existing finite host tail report is unchanged.
+- Add angular dust contact tails, a textured scratch scrape, denser bounded stochastic crackle and signal-dependent worn-groove mistracking. Keep surface controls independent and the factory-default sound unchanged. Preserve the sixteen-dial layout, parameter IDs/ranges, 184 targets and state schema 14; no changes to other engines, routing, sequencers or shared GUI.
+- Standalone C++17 regression passed 64 control comparisons, 144 profile comparisons, 504 extreme cases, 2,048 automation blocks, 12 dust timing checks, 24 mono/stereo locked/release/reset/dry checks and 24 RPM-change continuity checks at 44.1/48/96/192 kHz. 80,000 default stereo sample pairs matched v0.15.0 exactly. Reduced general and full dedicated lock ASan/UBSan passed. Windows build, PHI operation, listening and measured CPU remain unverified. Resources excluded.
+
+## v0.15.0 — Advanced Vinyl: record and cartridge profiles (2026-11-28)
+
+- Seven independently selectable record classes and six cartridge/stylus profiles; RPM stays manual. Profiles alter bandwidth, bass roll-off, groove saturation, tracing susceptibility, surface response, warp, stereo bass fold and leakage. Strengthen upper-range DRIVE, STYLUS, GROOVE and WEAR and extend warp depth. Surface artefacts remain independently controlled. Existing SKIP is a short retrace, not a locked groove.
+- Sixteen full-size dials in two rows of eight; RECORD and CART are saved, automatable, MIDI-learnable and modulation targets 183–184. Existing 182 target IDs are unchanged. Schema 14 replaces the unreleased schema 13. No other engines, shared interface, routing or sequencer behaviour changed.
+- Strict standalone C++17 tests: 64 control comparisons, 144 pairwise profile comparisons, 504 extreme record/cartridge/speed combinations (256 samples each), 2,048 randomized automation blocks, 12 angular dust onset checks, mono, silence and exact dry sample at 44.1/48/96/192 kHz. Reduced ASan/UBSan passed at 44.1/192 kHz. No measured hardware emulation, oversampling or host listening verification; Windows build, PHI GUI/automation, actual CPU and shutdown remain unverified. Resources excluded.
+
+## v0.14.4 — Sequencer colour lock fine positioning (2026-11-28)
+
+- Move the HSL padlock exactly 2 px right to x=885, retaining y=11 and 14 x 14 px dimensions. No other GUI or DSP changes. Windows/PHI visual verification pending.
+
+## v0.14.3 — Sequencer colour lock position (2026-11-28)
+
+- Move the HSL padlock 8 px left (x=883, y=11, 14 x 14 px), inside the sequencer panel, and trim the invisible LUM heading help area so it cannot intercept the lock. Preserve the drawn label, knobs, lock rendering and behaviour, DSP and state schema. Static geometry and archive comparisons passed; exact Dusk reference unavailable and Windows/PHI visuals and click testing pending.
+
+## v0.14.2 — Shared interface features and shutdown hardening (2026-11-28)
+
+- Processor-owned instance zoom, explicit global default menu item, compact 75 px minimum width. Separate HSL default and colour lock; DAW state retains actual colour and lock. Add processor-side waveform/user MIDI actions, dynamic file list, retained selections and existing MIDI overlay. Decode editor-owned software-backed artwork; dismiss popups and release choosers/images explicitly. No DSP or parameter schema changes. Standalone shared CC-index and colour-lock transition tests and static archive/source comparisons passed. Windows build, host MIDI/state and PHI process termination require verification.
+
+## v0.14.1 — Tape control audibility (2026-11-28)
+
+- Expand the outer response of HYST and BIAS with bounded, progressively stronger magnetic memory, coercivity, knee, asymmetry and recording treble changes. Increase upper-range GAP loss; avoid further narrowing already severely bandwidth-limited tape. Add a smooth finite-track azimuth treble-loss approximation in mono and stereo, retaining the original signed stereo delay. CAL is unchanged except for its interaction with the revised magnetic model. No parameter ranges, defaults, GUI layout, sequencer IDs or schema changes.
+- Standalone strict C++17 checks: factory-default sample-exact comparison to v0.14.0, positive/negative endpoint response, gain-matched HYST residual, exact dry blend, biased silence and 2,048 randomized automation blocks across 44.1/48/96/192 kHz. Reduced ASan/UBSan run with 256 randomized blocks passed. At 48 kHz, default Studio/Studio/Auto with 6 dB DRIVE and a 0.22 peak sine: maximum HYST changes 220 Hz RMS by -7.19 dB relative to default, positive BIAS changes 6 kHz RMS by -9.72 dB, GAP by -17.00 dB and AZIMUTH by -9.57 dB. These are selected numerical responses, not a perceptual or host-level validation. Windows build, PHI audio and CPU remain unverified. Resources excluded.
+
+## v0.14.0 — Advanced Tape: magnetic and head refinement (2026-11-28)
+
+- Automatically use 2× oversampling around the magnetic nonlinear stage at host rates up to 96 kHz; run natively at higher rates. Original 63-tap minimum-phase polyphase FIR, fixed storage, no allocations or fixed host latency compensation. Frequency-dependent wet phase shift remains; oversampling reduces but does not eliminate aliasing.
+- Model two coercive grain populations; under/over-bias changes coercive width, knee, offset and record treble. Replace broad head bump with a bounded topology-preserving resonator whose centre follows tape speed and Q follows machine; use two-pole gap-loss approximation. These remain original audio-domain models, not calibrated hardware or ultrasonic bias simulation.
+- Same sixteen controls, 182 target IDs, schema 13, routing, GUI and both sequencers. All other DSP unchanged. Existing module sleep and exact dry blend preserved.
+- Standalone strict C++17 regression passed 64 control comparisons, 336 distinct profile/speed comparisons, 36 exact Auto/manual matches, 2,016 extreme combinations, 4,096 automation blocks, mono/dry blend/biased silence/deterministic reset at 44.1/48/96/192 kHz. Reduced ASan/UBSan passed 32 control comparisons, 168 profile pairs, 18 Auto matches, 1,008 extreme combinations and 256 automation blocks at 44.1/192 kHz. A 0.227-times-host-rate sine with 24 dB DRIVE, Custom/Studio, zero HYST/GAP/BUMP, showed ~58.6 dB less folded third-harmonic spur relative to the fundamental versus the same DSP with oversampling disabled at 44.1/48/96 kHz. Native equality at 192 kHz. Linear resampler DC unity and five frequency checks within 0.2 dB up to 0.45 times host rate. This is a targeted numerical result, not proof of universal alias reduction or listening quality. Windows VST3 build, PHI listening and CPU remain unverified. Resources excluded.
+
+## v0.13.0 — Advanced Tape: machine and media profiles (2026-11-28)
+
+- Separate nine original machine profiles from seven independently selectable magnetic formulations, including cassette Types I–IV. Auto speed follows machine nominal speed; seven manual choices cover 0.47–30 ips. Machine profiles directly alter head bandwidth, bass rolloff, head bump, recording emphasis, leakage and sensitivity; media changes magnetic sensitivity, coercivity, remanence, knee shape and treble retention. Custom is a low-colour starting profile, Tape Loop is a tonal profile (looping remains in PLAYBACK).
+- Add ±6 dB CAL reference level and revised nominal-reference magnetic gain compensation; not automatic loudness matching. Smooth coefficients on model/parameter changes, no audio-thread allocations or fixed lookahead. Preserve local blend endpoints and module sleep. No oversampling yet.
+- Two rows of eight full-size knobs, existing reset, automation and MIDI Learn workflow. Append machine and calibration targets 181–182 without renumbering original 180 targets; state schema 13 intentionally rejects earlier development presets. All other DSP, routing and dropdown logic unchanged.
+- Strict standalone C++17 tests passed 64 control-impact and 336 distinct profile/speed comparisons, 36 exact Auto/manual matches, 2,016 machine/formula/speed extreme combinations and 4,096 automation stress blocks at 44.1/48/96/192 kHz. Dry blend, mono, fresh biased silence and deterministic reset passed. Reduced ASan/UBSan passed at 44.1/192 kHz. Source mapping and geometry checks passed; Windows JUCE/VST3 build, PHI UI/automation, actual listening and CPU remain unverified. Resources excluded.
+
+## v0.12.0 — Foundation refinement (2026-11-28)
+
+- Snapshot the shared sequencer's enabled target assignments and depths once per audio block, with first enabled duplicate assignment taking precedence as before. Use constant-time target lookup instead of repeated slot scans; clear removed target animations and clear the display on host bypass or release. Keep 32 steps, 16 slots, all 180 target IDs and the modulation arithmetic unchanged.
+- Sanitize host input before history or DSP and bound module outputs to the existing final safety range of ±64 (approximately +36 dBFS). Reject NaN and infinity. Use exact dry/wet endpoints in module fades, routing transitions, global MIX and internal power bypass; this avoids cancellation error at fully dry or fully wet endpoints. This safety bound is not a musical limiter. Preserve existing internal-bypass history processing and TapeStopper idle recording.
+- Validate the packed routing-order decimal string strictly; missing, malformed or invalid permutations restore the factory order. No new parameters, no schema bump (12), no layout change, no algorithm changes, no changes to the standard dropdown handler or TapeStopper.
+- Strict standalone C++17 regression: 10,000 assignment snapshots / 1.8 million lookup comparisons, 10,000 routing round trips, malformed-input checks, 100,000 blend tests and 536,230 randomized serial-chain samples with twelve standalone engines, mono/stereo and 44.1/48/96/192 kHz. Reduced ASan/UBSan run passed 1,000 snapshots/round trips, 100,000 blend tests and 69,064 chain samples. The harness does not instantiate the JUCE processor, editor or TapeStopper; Windows build, host-state XML, real CPU performance, audible quality, GUI, bypass and shutdown remain to be tested in PHI.
+- Update the foundation roadmap and in-host regression checklist. Resources excluded.
+
+## v0.11.0 — Serial routing (2026-11-28)
+
+- Implement ROUTING with thirteen numbered effect slots, EARLIER/LATER and RESET ORDER. Dim inactive effects without removing them from the chain. All thirteen effects, including TAPESTOP and PLAYBACK, can be moved. Preserve the factory order, module selector layout, dropdown scrolling, all existing DSP and both sequencers.
+- Publish a validated complete permutation in a lock-free 64-bit atomic. Process preallocated scratch chunks in the selected order; preserve TapeStopper block offsets and its idle input history at the chosen position. Fade the wet chain towards gated input for 20 ms, switch order at zero wet gain, and fade back for 20 ms. Keep existing histories and tails. Global mix, output, bypass and gate positions unchanged. Serial routing only; no new automation or modulation parameters, no duplicated engines or extra fixed latency.
+- Save routing order in presets and host state (schema 12). Invalid order falls back to the factory order. Reset affects order only. Notify the host of non-parameter state changes.
+- Strict standalone C++17 tests passed 169 moves, 10,000 shuffled permutations, 8,266,328 transition samples, and eight sample-exact factory-order traversal comparisons and eight order-dependent comparisons using the twelve standalone DSP engines at 44.1/48/96/192 kHz in mono/stereo. TapeStopper and the actual JUCE processor/editor and serialization were not exercised by this harness. Windows build, PHI routing, gate/transport timing, preset restore, audio switching, CPU and shutdown remain unverified. Resources excluded.
+
+## v0.10.2 — Standard dropdown wheel stepping (2026-11-28)
+
+- Replace the separate WAVEFORM and USER wheel implementation and the default DIRECTION ComboBox with the existing shared SteppedComboBox. Preserve its 100 ms same-direction repeat guard and immediate direction reversal; correct stepping from an unselected placeholder. Keep the actual action selection and restore USER by filename without invoking its callback. Use an explicit ComboBox pointer array.
+- Update AGENTS.md to standardize dropdown scrolling and require musically usable extreme effect settings. No DSP, parameter, or resource changes. Actual Windows/PHI mouse-wheel testing is pending.
+
+## v0.10.1 — Waveform wheel navigation and expanded Space/Echo (2026-11-28)
+
+- Use one adjacent-item wheel implementation for WAVEFORM and USER. Retain the last choice after clearing the action selection, allow the same item to be applied again, and preserve USER navigation by filename when refreshing the file list. No change to waveform generation or sequence format.
+- Strengthen SPACE: 70% default local blend, 1.6x wet output scaling, two input diffusion stages per channel, independent resonant spring-like path, 15–300% size, 0.1–24 s decay, stronger damping, up to 12 ms modulation and more progressive sample-rate/quantisation degradation. Extend filter and modulation-rate ranges.
+- Strengthen ECHO: 70% default local blend, less attenuation of multi-head sums, feedback knob 0–100% mapped to 0–0.97, stronger record saturation, up to 24 ms wow and 5 ms flutter (limited for short delays), more pronounced AGE and filtering on the first and later repeats. Extend filter ranges.
+- Raise the conservative host-tail report to 270 s; offline renders may be longer. Keep IDs, targets, schema, routing, global MIX and every other DSP engine unchanged. Changed ranges affect normalized automation mapping.
+- Strict C++17 tests: 112 endpoint control comparisons, 1,024 randomized extreme-setting blocks, mono/dry-blend/reset checks at 44.1/48/96/192 kHz. Reduced ASan/UBSan run: 56 comparisons and 128 stress blocks at 44.1/192 kHz passed; full sanitizer run timed out. Windows build, PHI wheel routing, listening and CPU remain unverified.
+
+## v0.10.0 — Space, Echo and independent Playback (2026-11-28)
+
+- Expand selector panel to fourteen positions (two columns, seven rows, 19 px buttons; unchanged font and width). Separate PLAYBACK from TAPESTOP and give it independent power using the existing creative parameter ID. Add ROUTING selector without power or active controls. Preserve TapeStopper controls, DSP and both sequencers.
+- Add SPACE modulated feedback-delay-network ambience, spring-like all-pass dispersion and grain coloration; ECHO one to three heads, time/spacing, feedback, saturation, modulation, filtering, stereo cross-feedback. Fourteen full-size knobs each, 28 modulation targets appended (153–180), schema 11. Fixed processing order ends with Space then Echo. All earlier algorithms unchanged. Preallocated buffers, constant-time reset, fade and sleep. Report conservative maximum 90-second host tail; offline rendering may include that tail.
+- Strict C++17 standalone tests: 112 control-impact comparisons, 2,048 stress blocks and mono, dry-blend, reset and impulse-tail checks at 44.1/48/96/192 kHz. Reduced ASan/UBSan run passed (256 blocks plus control checks). Windows JUCE/VST3, PHI listening/visuals, automation, CPU and shutdown unverified.
+
+## v0.9.0 — Creative Transport foundation and Tone layout (2026-11-27)
+
+- Arrange TONE exactly as requested: B FREQ, M FREQ, M WIDTH, T FREQ, LO CUT, HI CUT, DRIVE / BASS, MID, PRESENCE, TREBLE, WIDTH, OUTPUT, BLEND. DSP, parameter IDs and target ordering unchanged.
+- Add CREATIVE below CHARACTER in TRANSPORT, independent amber power LED and eight full-size controls. Nine buffered playback modes: Variable, Half, Quarter, Reverse, Scratch, Stretch, Freeze, Stutter and Loop. Creative follows TapeStopper and precedes Tape. Retain original TapeStopper processing, graph and both sequencers.
+- Eight modulation targets (145–152) and nine saved automatable parameters including Creative power; schema 10. Preallocate five seconds per channel in prepare, crossfade module power and sleep when off. No additional audio-thread allocation. Causal granular approximation with dry priming; held audio is not serialized. Host-synchronised slicing and improved stretching deferred.
+- Strict standalone C++17 build, 36 mode/dry comparisons, 32 control-impact comparisons, 1,024 stress blocks and held-capture, mono and silence tests passed at 44.1/48/96/192 kHz; same test harness ASan/UBSan passed. Windows JUCE build, PHI layout, audio quality, automation, CPU and shutdown unverified.
+
+## v0.8.0 — Digital, Tone and Dynamics foundations (2026-11-27)
+
+- Add three independent engines with fourteen full-size controls each: DIGITAL sample/bit reduction, dither, jitter, filtering, reconstruction, quantiser bias, bit errors and sample repeats; TONE frequency cuts, bass/mid/treble bands, presence, saturation and width; DYNAMICS soft-knee compression, peak/RMS detector, sidechain filter, stereo link, punch, warmth, makeup and sample-peak ceiling. Each has local OUTPUT/BLEND.
+- Append 42 automatable, MIDI Learn and modulation targets (103–144), schema 9. Process Digital, Tone and Dynamics after Noise, with independent power fades and sleep. No audio-thread allocations added; earlier engine headers and Transport unchanged. Both sequencers retained.
+- Strict C++17 standalone compilation and 168 control comparisons, 6,144 extreme/random automation blocks, dry and mono checks passed at 44.1/48/96/192 kHz. Short ASan/UBSan run passed 768 stress blocks and all control comparisons. Windows JUCE compilation, in-host sound, GUI, automation, CPU and shutdown remain unverified.
+- Inspected inherited 75% zoom limits: derived from current design dimensions in Template v0.1.7 and Simulant v0.1.0 onwards. No obsolete fixed minimum height found; zoom code unchanged. Actual PHI zoom testing remains required.
+
+## v0.7.0 — Motion, Wear and Noise foundations (2026-11-27)
+
+- Implement three independent engines, each with fourteen full-size knobs. MOTION: cyclic and random moving-head delays, stereo phase variation and chorus. WEAR: stochastic dropouts, coating/age-related bandwidth loss, transient damage and defects. NOISE: hiss, hum, buzz, static, crackle, rumble, tone, input following and stereo noise width.
+- Add 42 saved, automatable, MIDI Learn and sequencer parameters (targets 61–102); schema 8 replaces obsolete development states. Preserve the 32-step/16-target modulation sequencer and the 64-step Transport sequencer. Process Motion, Wear and Noise after VHS, with local output/blend, individual fades and inactive-engine sleep. Motion delay memory allocated in prepare; no audio-thread allocations added. Existing engine headers and Transport sources unchanged.
+- Standalone C++17 strict-warning tests passed 168 control comparisons and 6,144 stress blocks across four sample rates, plus mono, dry blend and nonfinite controls. Shortened ASan/UBSan stress run passed 768 blocks; full sanitizer run timed out. Windows JUCE build, listening, visual/automation tests, CPU and host shutdown unverified.
+
+## v0.6.0 — Initial VHS engine (2026-11-27)
+
+- Implement VHS with fourteen full-size controls: MODE, SPEED, DRIVE, BANDWIDTH, TRACKING, SWITCH, JITTER, HISS, DROPOUT, COMP, FIELD, WIDTH, OUTPUT and BLEND.
+- Add original Linear/Hi-Fi profiles, SP/LP/EP character, 50/59.94 Hz field timing, periodic head-switching and tracking effects, variable short playback delay, filtered hiss and stochastic dropouts. Independent local blend and module fade; preallocated delay history, no realtime allocations and sleeps when disabled after fade.
+- Append fourteen host-automatable, MIDI Learn and modulation targets (47–60); retain both sequencers and previous target IDs. Schema 7 replaces earlier unreleased states. VHS follows Vinyl on the wet path. Existing Tape, Vinyl and Transport DSP unchanged.
+- Standalone C++17 strict-warning and sanitizer checks passed: 56 control differences, 2,048 stress blocks, eight field-rate timing tests, dry blend, silence, mono, history reset and nonfinite control handling. Windows build, DAW sound/GUI, automation, CPU and shutdown not verified. Detailed deck calibration, RF/AFM modelling and oversampling remain expansion work.
+
+## v0.5.0 — Initial Vinyl engine (2026-11-27)
+
+- Add VINYL with fourteen full-size knobs: RPM, DRIVE, STYLUS, GROOVE, WARP, DUST, SCRATCH, CRACKLE, RUMBLE, WEAR, SKIP, WIDTH, OUTPUT and BLEND.
+- Three rotational speeds; angle-locked dust/scratches, independent crackle, turntable rumble, groove/stylus coloration, cyclic warp and a short previous-revolution retrace. Independent wet blend and module fade; preallocated audio history and no processing when disabled after fade.
+- Append fourteen automation/MIDI Learn/modulation destinations, maintaining existing target IDs and the 32-step/16-slot and 64-step sequencers. Schema 6 replaces obsolete development states. Vinyl follows Tape on the wet path; existing Tape and Transport DSP unchanged.
+- Standalone C++17 and sanitizer tests passed, including control impact, rotation periods, dry blend, silence, mono and extreme automation. Windows compilation, GUI, listening, automation, measured CPU and host shutdown remain unverified. Advanced record models, locked grooves and oversampling remain planned.
+
+## v0.4.0 — Initial Tape engine (2026-11-27)
+
+- Implement TAPE with 14 full-size controls, three magnetic profiles and four nominal recording speeds, nonlinear saturation, bias and coercive magnetic memory, head bump/gap response, stereo head misalignment and crosstalk, recording/playback shelves, dynamic treble emphasis/de-emphasis, local output and blend.
+- Append 14 shared modulation targets and host parameters, preserving all existing target IDs and 32-step/16-slot configuration. Schema 5 replaces the previous unreleased schema.
+- Add MIDI Learn, reset gestures, tooltip ownership and unit-aware readouts via the existing dial system. Tape follows Transport on the wet path and sleeps after the module-power fade. Keep all Transport source, artwork handling and both sequencer editors unchanged.
+- Initial standalone DSP tests only; Windows VST3 compilation, in-host audio quality/automation, CPU and shutdown pending. Oversampling and further machine calibration remain planned.
+
+## v0.3.11 - Play sequencer grid boundary (2026-11-27)
+
+- Move the actual Play sequencer component boundary down to the grid, leaving its heading and blank strip non-interactive. Use a normal cursor by default and a hand only on step cells. Preserve the original step positions, colours and drag behaviour.
+
+## v0.3.10 — Play sequencer hit area (2026-11-27)
+
+- Restrict mouse interaction and the pointing-hand cursor to the visible Play sequencer step cells. Empty space, the heading and gaps between cells no longer intercept clicks. Step geometry, painting gestures and DSP remain unchanged.
+
+## v0.3.9 — Play sequencer step styling (2026-11-27)
+
+- Restyled the 64-step Play sequencer cells so the OFF state matches the standard button-off look with a dark fill and grey border.
+- Restyled the ON state to match the standard highlighted button look, but with a blue accent border and a darker blue fill instead of the usual yellow accent.
+- Preserved the brighter four-step grouping, active-step highlight, range dimming, sequencing behaviour and all Transport DSP.
+
+# Changelog
+
+## v0.3.8 — Immediate directional triggering (2026-11-27)
+
+- Trigger UP and DOWN from mouse-down rather than mouse-up, using the existing directional retrigger callbacks. Power LEDs, MIDI Learn, parameter definitions and DSP remain unchanged.
+
+## v0.3.7 — Transport gate handoff and SYNC alignment (2026-11-27)
+
+- Remove unused freeClock local and obsolete off-screen Play sequencer controls. Retain MIDI Learn on the relocated SYNC control.
+- Centre the visible green SYNC LED and label as a group beneath RATE.
+- Prevent stale manual Play latches from reactivating when the running Play sequencer relinquishes control. Fresh manual presses and parameter release/re-engage remain supported; no parameter writes from the audio callback. Restore handoff policy on preset and host-state load; omit suppressed latches from saved copies of state.
+- Allow the turnaround cell to be repainted on drag reversal (the previous duplicate-cell guard blocked this).
+- No parameter schema changes or changes to tape character, transition curves or shared modulation sequencing.
+
+## v0.3.6 — Transport sequencer controls and cursor polish (2026-11-27)
+
+- Changed the PLAY mode LED so Momentary shows an unlit "M" and Toggle shows a lit amber "T".
+- Moved Play sequencer RESET beneath the SEQ button and added a top-panel green SYNC LED/label combo beneath the RATE control.
+- Set the UP and DOWN power LEDs to use a pointing-hand cursor, kept the main Play button on a normal arrow cursor, and kept the PLAY mode LED on a pointing-hand cursor.
+- Increased the visual contrast of each four-step group in the 64-step Play sequencer.
+- Fixed Play sequencer reverse-drag editing so the turnaround step is also repainted when direction reverses, preventing the last step from being left behind.
+- Hid the old lower-panel sequencer SYNC and RESET hit areas and kept the bottom panel focused on the 64-step grid.
+
+
+## v0.3.5 — Transport LED refinements (2026-11-27)
+
+- Add active glows to the SEQ, settings and four graph enable LEDs; match settings LED size to SYNC.
+- Replace PLAY mode text button with an independent amber M/T LED in the upper-left corner of Play, preserving its parameter and MIDI Learn.
+- Retain Character layout, module selector widths, DSP and parameter schema.
+
+## v0.3.4 — Transport layout and compact zoom (2026-11-27)
+
+- Move SEQ below UP, PLAY mode below SEQ and CHARACTER below DOWN.
+- Move RATE, START, END and OFFSET into full-size upper-right rotary controls; retain independent sync/free rate values, automation, MIDI Learn, reset gestures and the lower Play grid with SYNC and RESET.
+- Restore all envelope time and pitch points to factory defaults on graph reset; keep curve reset behaviour unchanged.
+- Show three settings beneath Play without hiding graph controls; hide settings when switching to SEQ or CHARACTER.
+- Tighten logo hit area to visible artwork and use a compact 104 px minimum-width zoom menu with 12 px font and 19 px rows at 100%.
+- No DSP or parameter schema changes.
+
+## v0.3.3 — Play loop range and directional retriggers (2026-11-27)
+
+- Replace LEN with inclusive START and END (1–64); retain OFFSET as phase rotation (0–63) inside the selected range. Dim steps outside the range and use standard gold active SYNC styling.
+- Replace the separate RETRIG with independent automatable UP and DOWN retrigger actions, retaining separate embedded enable LEDs and original transition processing.
+- Replace graph reset text button with a clockwise reset-arrow icon to the left of the cog, move CHARACTER into the former reset-button slot, and hide the cog on SEQ and CHARACTER.
+- Increment development state schema to 4 because Transport parameters changed. Preserve the shared modulation sequencer, graph rendering and character processing.
+
+## v0.3.2 — Transport controls and Play sequencer editing (2026-11-27)
+
+- Remove the C4458 warning by renaming the local heading font variable.
+- Move MUTE AT to the Character page using the same full-size knob, heading, percentage value and reset behaviour as its other controls; BLEND remains last.
+- Reduce the SYNC LED and add the shared green active glow, retain its position, centre DOWN/UP values, and align the speed bar, graph and graph selector widths. Use the standard grey border/grid in every graph view and match curve LED diameters to the SEQ LED.
+- Move SEQ beneath DOWN with the same dimensions. Replace SETUP with a compact settings cog aligned at the right of the speed label row; retain access between the Character knob rows.
+- Provide per-control Play sequencer help in the shared information strip. Reverse the drag direction within a row to alternate painting and erasing; fill crossed steps on fast drags and reset the direction reference when switching rows.
+- No changes to audio processing, parameters, artwork or shared modulation sequencer.
+
+## v0.3.1 — Transport presentation (2026-11-27)
+
+- Preserve the selected module in the live processor across editor recreation.
+- Align Character knob geometry, headings and value fields to MIX/OUT; retain label drag targets.
+- Use green LED labels for Setup and SYNC, remove the light speed backing, use shared label colour, and move SYNC under the speed bar.
+- Embed the independent Play sequencer LED inside SEQ; restyle the four graph selector buttons with embedded LEDs and original text/LED colours.
+- Include the previously supplied full-speed mute parameter identifier compilation fix. No DSP or parameter schema changes.
+
+## v0.3.0 — TapeStopper integration (2026-11-27)
+
+- Port the original TapeStopper playback DSP, timing bar, envelope editor and 64-step Play sequencer into TRANSPORT. Preserve original speed-bar and envelope graphics, with uniform scaling to fit the existing panel.
+- Add provisional Character, Setup and Play Seq contextual views, using shared rotary styling and dark controls. Preserve original trigger modes, retrigger, curves, envelope, trace, mute and local blend.
+- Integrate the original 145 transport parameters (including two display controls) into shared state with unique IDs; add eight rotary modulation targets and MIDI Learn for ordinary controls. Retain the existing 32-step/16-target modulation sequencer.
+- Preallocate scratch and original tape/character buffers; route the input/effect/output gate before/after processing appropriately, retain global MIX and local blend, and fade module power. Inactive Transport records history only. State schema 3 rejects obsolete unreleased states; no standalone preset import.
+- Standalone engine harness with a lightweight JUCE API substitute passed at 44.1, 48, 96 and 192 kHz. Windows JUCE build, host audio, UI, CPU and shutdown unverified.
+
+## v0.2.1 — Module button and LED layout (2026-11-27)
+
+- Reduced the module power LED size and moved each LED inside its matching module selector button, aligned to the left in the Transform-style combined layout.
+- Narrowed the left module-selector panel and widened the contextual right-hand control panel to reclaim space for future controls.
+- Added a left text inset for module selector buttons so captions remain visually centred within the reduced-width combined button layout.
+- Module power states, automation, MIDI Learn behaviour, DSP path, THEME artwork behaviour and sequencer functionality remain unchanged.
+
+## v0.2.0 — Module framework (2026-11-27)
+
+- Add twelve contextual module selectors and independent amber power LEDs, with saved/automatable power parameters and MIDI Learn. All default off.
+- Remove all placeholder distortion processing, filter reservations and the obsolete Dist modulation target. Retain the shared 32-step/16-slot sequencer and gate, MIX/OUT, presets, zoom, MIDI Learn, artwork and theme.
+- Keep a transparent wet path until engines are integrated. Randomise currently adjusts output trim only.
+- Advance preset/host-state schema to 2, with no migration of unreleased foundation states. Sequence file format unchanged.
+- Source-level checks only; Windows JUCE build, host testing and GUI validation pending. Next stage: TapeStopper.
+
+## v0.1.3 — Symmetric THEME colour bar fade (2026-11-27)
+
+- Fade the main colour bar linearly from transparent at 0% to opaque at 50%, then back to transparent at 100%. Panel background blending, DSP and sequencer behaviour unchanged.
+- Update AGENTS.md and README.md to reflect the revised shared artwork rule.
+
+## v0.1.2 — THEME colour bar opacity (2026-11-27)
+
+- Fade the main colour bar linearly from transparent at 0% THEME to opaque at 50%, then hold full opacity through 100%. Background blending, DSP and sequencer behaviour unchanged.
+- Clarify the shared artwork rule in AGENTS.md. Source-level validation passed; Windows build and host visuals remain unverified.
+
+## v0.1.1 — artwork foundation (2026-11-27)
+
+- Embed placeholder `logo.png` and optional `background.jpg`; retain the logo zoom menu and safe fallback.
+- Use the bipolar THEME control with 50% charcoal default and independent clipping of a shared background across both surrounds.
+- Document initial placeholder provisioning and protect artwork in all subsequent updates. DSP and sequencer controls unchanged. Windows build and host visual verification pending.
+
+## v0.1.0 — Foundation (2026-11-27)
+
+- Forked Template v0.1.7 with independent Simulant identity, `sim1` VST3 code, `com.sl23.simulant` bundle ID and schema 1.
+- Renamed internal classes, namespace, source filenames, preset and sequence XML tags, extensions and drag prefix.
+- Preserved inherited DSP, parameter layout, sequencer, MIDI Learn, GUI geometry and interactions.
+- Added project roadmap and build/validation documentation. No media or TapeStopper DSP added yet.
+- Source package excludes Resources. Windows compilation, host behaviour, sound, CPU and shutdown remain unverified.
