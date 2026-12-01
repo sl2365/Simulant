@@ -1,3 +1,84 @@
+## v0.30.8 — Uniform grid including master MIX/OUT (2026-11-30)
+
+- Include MIX/OUT in the full-width nine-column grid. All regular single-column panels share width 694/9 − 6 px; all grouped panels use the same column formula and exact 6 px gaps. Preserve the existing overall control area and selector pane.
+- Move the master knobs and MIX lock 3 px left; preserve their original y positions, sizes and styling. The master has the same position on every page. TAPESTOP and ROUTING retain their existing bespoke control positions, with only the right edge of the surround adjusted to the master gap.
+- GUI geometry and documentation only; Windows compilation and PHI visual checks pending.
+
+## v0.30.7 — Full-width regular effect grid (2026-11-30)
+
+- Fill the original 616 px effect area without the additional selector-side gutter. Distribute eight regular columns evenly at a 77.75 px pitch; all regular groups use width 77.75 × N − 6 px and all painted gaps are exactly 6 px.
+- Keep the original 66 px MIX/OUT surround and both master controls and lock at their exact Template coordinates. Preserve TAPESTOP and ROUTING geometry, selector buttons, fonts and knob sizes.
+- Independently round component positions to the nearest pixel, including radio groups and the contextual PLAYBACK/ECHO controls. Preserve the wider VHS BANDWIDTH heading.
+- GUI geometry and documentation only; Windows compilation and PHI visual checks pending.
+
+## v0.30.6 — Restore immutable Template master geometry (2026-11-30)
+
+- Restore the exact original Template MIX/OUT surround, label, knob and MIX lock coordinates on every page.
+- Anchor the regular effect grid to the original 66 px single-column width, with 72 px column pitch, 87 px row pitch and 6 px gaps. Use width 72 × N − 6 px for every N-column group.
+- Preserve the selector pane and TAPESTOP/ROUTING geometry; leave the spare 46 px as additional gutter beside the selector. Allow the normal 70 px labels their 2 px overhang without clipping the parent component.
+- GUI geometry and documentation only; Windows compilation and PHI visual checks pending.
+
+## v0.30.5 — Consistent effect panel grid (2026-11-30)
+
+- Use a shared 77 px horizontal pitch, 87 px row pitch and 6 px panel gaps on all twelve regular effect pages. Every N-column panel has width 77 × N − 6 px. TONE and VINYL retain their requested groupings and control order.
+- Align local BLEND/GAIN, master MIX/OUT, radio groups, sync and action controls to the same grid. Preserve knob dimensions, fonts, header displays and special TAPESTOP/ROUTING layouts. The master retains its original position on these two pages.
+- GUI geometry only; no parameter, DSP, schema or MIDI changes. Full Windows build and PHI visual checks pending.
+
+## v0.30.4 — VINYL RPM and relative MIDI nudge (2026-11-30)
+
+- Move the full VINYL RPM radio group to bottom-row column one and align the panel boundary to the inter-column gap. Preserve all knob positions and radio styling.
+- Add independent relative MIDI Learn actions for the shared 32-step STEPS and GATE arrow pairs. Use 1/127 (two's-complement) encoder messages; accumulate all ticks between message-thread updates and wrap the pattern circularly. Learning does not rotate the pattern.
+- Reuse the same processor-side rotation for mouse and MIDI actions, including editor-closed operation. Existing absolute mappings, parameter IDs, preset schema, DSP and TAPESTOP sequencer are unchanged.
+- Restore CRLF in the Windows build script. Full Windows build and hardware MIDI tests pending.
+
+## v0.30.3 — Vinyl grouped layout (2026-11-30)
+
+- Reordered the VINYL controls to: Record, Cart, Stylus, Groove, Warp, Wear, Dust on the top row, and RPM, Width, Scratch, Crackle, Rumble, Skip, Drive on the bottom row.
+- Split the VINYL control area into two grouped panels, with columns 1-2 in the first panel and columns 3-7 in the second panel.
+- Preserved the standard seven-column grid, 75 px column spacing, 87 px row spacing, and 6 px inter-panel gap.
+
+## v0.30.2 — TONE layout and grouped panels (2026-11-30)
+
+- Arrange TONE as PROFILE / B FREQ / M FREQ / M WIDTH / T FREQ / LO CUT / DRIVE above TILT / BASS / MID / PRESENCE / TREBLE / HI CUT / WIDTH.
+- Split its main panel into four groups (1 | 2-5 | 6 | 7) using the existing six-pixel panel gaps, without changing the 75 px column pitch, 87 px row pitch, knob size or fonts. Keep BLEND/GAIN and master MIX/OUT unchanged.
+- GUI-only; preserve DSP, parameter IDs, sequencer assignments and preset schema. Windows build and PHI visual checks pending.
+
+## v0.30.1 — PLAYBACK grid alignment (2026-11-30)
+
+- Align all PLAYBACK rotaries to the common seven-column, 75 px pitch and 87 px row spacing. Keep LENGTH/DIVISION in the same cell, with SYNC centred vertically in the adjacent cell. DIRECTION spans the final two top-row cells, and CAPTURE/RETRIG are centred in the final bottom-row cell.
+- GUI geometry only; preserve all rotary sizes and fonts, parameter wiring, local BLEND/GAIN, DSP and schema. Action buttons fit a standard knob column. Windows build and PHI visual checks pending.
+
+## v0.30.0 — Advanced PLAYBACK performance and granular controls (2026-11-30)
+
+- Added CAPTURE and RETRIG momentary actions for Freeze, Stutter and Loop; CAPTURE records a new window from the trigger, RETRIG restarts the retained capture. Five-millisecond output transition on manual actions.
+- Added independent QUANTISE (Off, 1/16, 1/8, 1/4, 1/2, 1/1); sample-offset scheduling on the host beat grid while playing, immediate fallback if transport information is unavailable or stopped.
+- Added Forward/Reverse/Ping-Pong DIRECTION radio group for Stutter/Loop, SCATTER and stereo SPREAD for granular modes. Neutral defaults preserve previous processing. Ping-Pong round trip is two fragment lengths.
+- Preserved original left-hand three-over-four rotary order, grouped new controls on the right, retained SYNC alignment and local BLEND/GAIN. Mode-inapplicable controls dim; actions are disabled outside held modes or when PLAYBACK is off.
+- New saved controls host-automatable, MIDI-learnable and sequencer targets 209–212; prior 208 targets unchanged. Momentary actions are GUI-only. Development schema 29. No new audio buffers, no audio-thread allocations added.
+- Standalone strict C++17/ASan/UBSan: 4,789,242 exact baseline stereo pairs, 240 grid timing cases, 64 applicable control-impact checks, 1,024 stress blocks; 16 traversal/retrigger checks and manual recapture tests at 44.1, 48, 96 and 192 kHz. Windows build, PHI interaction/listening, actual CPU and host scheduling remain unverified.
+
+## v0.29.10 — PLAYBACK layout (2026-11-30)
+
+- Arrange PLAYBACK as three full-size knobs above four: MODE / GRAIN / LENGTH or DIVISION with SYNC, then POSITION / SPEED / PITCH / FADE. Preserve the independent BLEND/GAIN panel, existing SYNC alignment, contextual visibility, parameter wiring and audio processing.
+- GUI-only change; no schema or DSP changes. Windows build and host visual checks pending.
+
+## v0.29.9 — Windows build fix (2026-11-30)
+
+- Prevent the Windows max macro from expanding the TAPE signal-difference measurement call in PluginProcessor.cpp. No processing or GUI changes.
+
+## v0.29.8 — Local blend/gain panels and live media displays (2026-11-30)
+
+- Separate local BLEND/GAIN from main parameters in twelve effects; retain full-size knobs, seven-column grids, unchanged master MIX/OUT, TAPESTOP and ROUTING panels. Rename local OUTPUT to GAIN without changing parameter IDs or processing.
+- Centre PLAYBACK SYNC vertically against the rotary drawing region; place it to the right of LENGTH/DIVISION.
+- Replace TAPE/VHS/WEAR/NOISE parameter bars with measured three-second module input/output and change/dropout/noise histories. No extra audio processing, no realtime allocation or locking; only the selected visible effect collects history.
+- Schema unchanged. Windows compilation and host visual/listening tests pending.
+
+## v0.29.7 — TAPESTOP character banks (2026-11-30)
+
+- Replace the separate CHARACTER page with a CHAR 1 / CHAR 2 toggle in the same button position. Compact slots show DRIVE / MUTE AT / BLEND or WOW / FLUTTER / FLUX; the selected envelope amount stays in the rightmost slot. Keep graph and timing controls visible in both banks. Retain bank selection when returning from SETUP or SEQ.
+- Draw the existing red tape-speed trace only on the PITCH envelope; retain its visibility setting, colour, scale and topmost drawing order.
+- No DSP, parameters, automation, target assignments, schema or shared interface changes. Resources excluded. Windows build and PHI verification pending.
+
 ## v0.29.6 — Theme target depth colour and README standard (2026-11-30)
 
 - Retain the existing silver theme-bar/target-depth accent implementation unchanged.

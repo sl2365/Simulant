@@ -26,6 +26,42 @@ constexpr std::array<std::size_t, 3> vhsRadioControls {{
 }};
 constexpr auto sequencerTargetDragPrefix = "simulant-sequencer-target:";
 
+// Fill the entire control area with nine equally spaced columns, including
+// the master. TAPESTOP and ROUTING retain their bespoke control positions.
+namespace effectGrid
+{
+constexpr int origin = 220;
+constexpr int rightEdge = 908;
+constexpr int gap = 6;
+constexpr int mainColumns = 7;
+constexpr int masterColumn = mainColumns + 1;
+constexpr int columnsTotal = masterColumn + 1;
+constexpr float pitch = static_cast<float>(rightEdge - origin + gap) / columnsTotal;
+constexpr float singleWidth = pitch - gap;
+constexpr int knobWidth = 60;
+constexpr int labelWidth = 70;
+constexpr int componentOrigin = origin;
+constexpr float panelWidth(int columns) noexcept { return columns * pitch - gap; }
+constexpr float panelX(int column) noexcept { return origin + column * pitch; }
+// JUCE component bounds are integral; round each centre independently so
+// the fractional pitch never accumulates a positioning error across the grid.
+constexpr int nearestPixel(float value) noexcept { return static_cast<int>(value + 0.5f); }
+constexpr int columnOffset(int column) noexcept { return nearestPixel(column * pitch); }
+constexpr int radioWidth(int columns) noexcept { return nearestPixel(panelWidth(columns)); }
+constexpr int knobX(int column) noexcept { return nearestPixel(column * pitch + (singleWidth - knobWidth) * 0.5f); }
+constexpr int componentWidth = nearestPixel(panelWidth(masterColumn));
+constexpr int masterKnobX = componentOrigin + knobX(masterColumn);
+constexpr bool regular(std::size_t module) noexcept
+{
+    return module < simulantfx::modules::index(simulantfx::modules::Id::transport);
+}
+static_assert(pitch > 77.0f && pitch < 78.0f);
+static_assert(nearestPixel(panelX(0)) == origin);
+static_assert(nearestPixel(panelX(masterColumn) + singleWidth) == rightEdge);
+static_assert(componentWidth == 611 && masterKnobX == 842);
+static_assert(nearestPixel(panelX(7) + singleWidth + gap) == nearestPixel(panelX(masterColumn)));
+}
+
 juce::String parameterHelp(const juce::String& title,
                            const juce::String& description)
 {
@@ -683,41 +719,13 @@ public:
 
         void nudge(int direction)
         {
-            std::array<float, simulantfx::sequencer::stepCount> values {};
-            for (int step = 0; step < simulantfx::sequencer::stepCount; ++step)
-            {
-                const auto index = static_cast<size_t>(step);
-                values[index] = steps[index]->convertFrom0to1(
-                    steps[index]->getValue());
-            }
-            for (int step = 0; step < simulantfx::sequencer::stepCount; ++step)
-            {
-                const int source = (step - direction
-                    + simulantfx::sequencer::stepCount)
-                    % simulantfx::sequencer::stepCount;
-                setParameterActualValue(steps[static_cast<size_t>(step)],
-                                        values[static_cast<size_t>(source)]);
-            }
+            processor.nudgeSequencerPattern(false, direction);
             repaint();
         }
 
         void nudgeGates(int direction)
         {
-            std::array<float, simulantfx::sequencer::stepCount> values {};
-            for (int step = 0; step < simulantfx::sequencer::stepCount; ++step)
-            {
-                const auto index = static_cast<size_t>(step);
-                values[index] = gateSteps[index]->convertFrom0to1(
-                    gateSteps[index]->getValue());
-            }
-            for (int step = 0; step < simulantfx::sequencer::stepCount; ++step)
-            {
-                const int source = (step - direction
-                    + simulantfx::sequencer::stepCount)
-                    % simulantfx::sequencer::stepCount;
-                setParameterActualValue(gateSteps[static_cast<size_t>(step)],
-                                        values[static_cast<size_t>(source)]);
-            }
+            processor.nudgeSequencerPattern(true, direction);
             repaint();
         }
 
@@ -1612,6 +1620,11 @@ public:
         gateModeButton.setColour(juce::ToggleButton::textColourId,
                                  knobLabelColour);
         gateModeButton.getProperties().set("sequencerLabelStyle", true);
+        // One relative MIDI assignment per arrow pair, not per direction.
+        nudgeLeft.getProperties().set("midiLearnId", "sequencerStepNudge");
+        nudgeRight.getProperties().set("midiLearnId", "sequencerStepNudge");
+        gateNudgeLeft.getProperties().set("midiLearnId", "sequencerGateNudge");
+        gateNudgeRight.getProperties().set("midiLearnId", "sequencerGateNudge");
         nudgeLeft.setName("Nudge pattern left");
         nudgeRight.setName("Nudge pattern right");
         gateNudgeLeft.setName("Nudge Gates left");
@@ -3349,7 +3362,12 @@ public:
         {
             editor.processor.armMidiLearn(id);
             const auto* parameter = editor.processor.parameters.getParameter(id);
-            editor.information.setText("MIDI LEARN | Move a MIDI controller for " + (parameter != nullptr ? parameter->getName(64) : (id == "sequencerWaveform" ? juce::String("WAVEFORM") : juce::String("USER"))) + ".", juce::dontSendNotification);
+            if (id == "sequencerStepNudge" || id == "sequencerGateNudge")
+                editor.information.setText("MIDI LEARN | Turn a relative 1/127 encoder for "
+                    + juce::String(id == "sequencerStepNudge" ? "STEPS" : "GATE") + " nudge.",
+                    juce::dontSendNotification);
+            else
+                editor.information.setText("MIDI LEARN | Move a MIDI controller for " + (parameter != nullptr ? parameter->getName(64) : (id == "sequencerWaveform" ? juce::String("WAVEFORM") : juce::String("USER"))) + ".", juce::dontSendNotification);
         }
         refresh();
     }
@@ -3711,6 +3729,8 @@ SimulantAudioProcessorEditor::SimulantAudioProcessorEditor(SimulantAudioProcesso
                         vinylPanel, 1303);
     configureRadioGroup(echoHeadsRadioGroup, simulantfx::echo::parameters[simulantfx::echo::heads],
                         modulePanels[simulantfx::modules::index(simulantfx::modules::Id::echo)], 1304);
+    configureRadioGroup(playbackDirectionGroup, simulantfx::creative::parameters[simulantfx::creative::direction],
+                        modulePanels[simulantfx::modules::index(simulantfx::modules::Id::playback)], 1305);
     const auto configureSync = [this](juce::ToggleButton& button, const auto& info, juce::Component& panel)
     {
         const juce::String id(info.id);
@@ -3949,9 +3969,19 @@ SimulantAudioProcessorEditor::SimulantAudioProcessorEditor(SimulantAudioProcesso
     transportPanel = std::make_unique<SimulantTransportPanel>(processor.transport, lookAndFeel, [this](const juce::String& id) { return processor.getSavedParameterValue(id); });
     modulePanels[simulantfx::modules::index(simulantfx::modules::Id::transport)].addAndMakeVisible(*transportPanel);
     auto& creativePanel = modulePanels[simulantfx::modules::index(simulantfx::modules::Id::playback)];
+    const auto configurePlaybackAction = [this, &creativePanel](juce::ToggleButton& button, const char* name, const char* help, unsigned action)
+    {
+        button.setButtonText(name); button.setName(name); button.setTooltip(help);
+        button.setClickingTogglesState(false);
+        button.getProperties().set("standardTextButton", true);
+        button.onClick = [this, action] { processor.requestPlaybackAction(action); };
+        creativePanel.addAndMakeVisible(button);
+    };
+    configurePlaybackAction(playbackCaptureButton, "CAPTURE", "Record a fresh audio window from the trigger point; follows QUANTISE.", simulantfx::creative::captureAction);
+    configurePlaybackAction(playbackRetrigButton, "RETRIG", "Restart the captured segment without replacing its audio; follows QUANTISE.", simulantfx::creative::retrigAction);
     for (std::size_t i = 0; i < creativeDials.size(); ++i)
     {
-        if (i == simulantfx::creative::timing) continue;
+        if (i == simulantfx::creative::timing || i == simulantfx::creative::direction) continue;
         const auto& info = simulantfx::creative::parameters[i];
         auto* dial = addDial(info.id, info.label, info.help);
         creativeDials[i] = dial;
@@ -4277,6 +4307,7 @@ SimulantAudioProcessorEditor::~SimulantAudioProcessorEditor()
     closingEditor = true;
     stopTimer();
     processor.requestDynamicsDisplay(false);
+    processor.requestMediaDisplay(-1);
     juce::PopupMenu::dismissAllActiveMenus();
     presetFileChooser.reset();
     processor.cancelMidiLearn();
@@ -4549,6 +4580,9 @@ void SimulantAudioProcessorEditor::selectModule(std::size_t index)
 
 void SimulantAudioProcessorEditor::updateModuleVisibility()
 {
+    processor.requestMediaDisplay(-1);
+    mediaCaptureSlot = -1;
+    mediaDisplay = {};
     if (presetBrowserOpen || selectedModule != simulantfx::modules::index(simulantfx::modules::Id::dynamics))
     {
         processor.requestDynamicsDisplay(false);
@@ -4564,6 +4598,23 @@ void SimulantAudioProcessorEditor::updateModuleVisibility()
                                          juce::dontSendNotification);
         modulePanels[i].setVisible(!presetBrowserOpen && i == selectedModule);
     }
+    layoutMasterControls();
+}
+
+void SimulantAudioProcessorEditor::layoutMasterControls()
+{
+    // Match the final grid column on every page, without changing knob sizes or y positions.
+    const auto place = [](Dial* dial, int y)
+    {
+        if (dial == nullptr) return;
+        constexpr int x = effectGrid::masterKnobX;
+        dial->label.setBounds(x - (effectGrid::labelWidth - effectGrid::knobWidth) / 2,
+                              y, effectGrid::labelWidth, 13);
+        dial->slider.setBounds(x, y + 13, effectGrid::knobWidth, 57);
+    };
+    place(mixDial, 67);
+    place(outputDial, 154);
+    mixLockButton.setBounds(effectGrid::masterKnobX + 46, 66, 14, 14);
 }
 
 void SimulantAudioProcessorEditor::setPresetBrowserOpen(bool shouldOpen)
@@ -4709,6 +4760,8 @@ void SimulantAudioProcessorEditor::updateSequencerTargetHighlights()
         sequencerPanel->isTargetAssigned(simulantfx::vinyl::parameters[simulantfx::vinyl::rpm].id), accent);
     echoHeadsRadioGroup.heading.setTargetAppearance(
         sequencerPanel->isTargetAssigned(simulantfx::echo::parameters[simulantfx::echo::heads].id), accent);
+    playbackDirectionGroup.heading.setTargetAppearance(
+        sequencerPanel->isTargetAssigned(simulantfx::creative::parameters[simulantfx::creative::direction].id), accent);
     if (transportPanel != nullptr)
         transportPanel->updateTargetHighlights(accent, [this](const juce::String& id)
         {
@@ -4739,6 +4792,7 @@ void SimulantAudioProcessorEditor::updateParameterRadioGroups()
         updateGroup(vhsRadioGroups[i], simulantfx::vhs::parameters[vhsRadioControls[i]]);
     updateGroup(vinylRpmRadioGroup, simulantfx::vinyl::parameters[simulantfx::vinyl::rpm]);
     updateGroup(echoHeadsRadioGroup, simulantfx::echo::parameters[simulantfx::echo::heads]);
+    updateGroup(playbackDirectionGroup, simulantfx::creative::parameters[simulantfx::creative::direction]);
 }
 
 void SimulantAudioProcessorEditor::updateContextualTimingControls()
@@ -4776,6 +4830,13 @@ void SimulantAudioProcessorEditor::updateContextualTimingControls()
             dial->label.setAlpha(alpha);
         }
     playbackSyncButton.setAlpha(p::usesLength(mode) ? 1.0f : .32f);
+    playbackDirectionGroup.heading.setAlpha(mode>=7 ? 1.0f : .32f);
+    for (auto& button : playbackDirectionGroup.options) button.setAlpha(mode>=7 ? 1.0f : .32f);
+    const bool actionsEnabled = mode>=6 && processor.isModuleEnabled(simulantfx::modules::Id::playback);
+    for (auto* button : { &playbackCaptureButton, &playbackRetrigButton })
+    {
+        button->setEnabled(actionsEnabled); button->setAlpha(actionsEnabled ? 1.0f : .32f);
+    }
 }
 
 void SimulantAudioProcessorEditor::updateAnimatedParameterDisplays()
@@ -6164,10 +6225,66 @@ void SimulantAudioProcessorEditor::paintPlaybackHeader(juce::Graphics& g) const
 
 
 
+void SimulantAudioProcessorEditor::paintSignalHeader(juce::Graphics& g) const
+{
+    using Id = simulantfx::modules::Id;
+    const auto id = static_cast<Id>(selectedModule);
+    const bool dropout = id==Id::vhs || id==Id::wear;
+    const bool noise = id==Id::noise;
+    const char* detail = dropout ? "DROP" : noise ? "NOISE" : "CHANGE";
+    const std::array<juce::Colour,3> colours {{juce::Colour(0xff9aa2ad),tempoSyncLedColour,
+        dropout ? juce::Colour(0xffd95757) : linkLedColour}};
+    const std::array<const char*,3> labels {{"IN","OUT",detail}};
+    g.setColour(juce::Colour(0xff171b20));
+    g.fillRoundedRectangle(310.0f,5.0f,314.0f,43.0f,5.0f);
+    g.setColour(knobTrackColour);
+    g.drawRoundedRectangle(310.0f,5.0f,314.0f,43.0f,5.0f,1.0f);
+    g.drawVerticalLine(370,9.0f,44.0f);
+    g.drawVerticalLine(568,9.0f,44.0f);
+    constexpr float x=375.0f,w=188.0f,dx=w/static_cast<float>(simulantfx::mediaDisplay::frameCount);
+    g.setColour(juce::Colour(0xff0f1318));
+    g.fillRoundedRectangle(x,9.0f,w,35.0f,2.0f);
+    for (std::size_t lane=0;lane<3;++lane)
+    {
+        const int y=9+static_cast<int>(lane)*12;
+        g.setColour(colours[lane]); g.fillRect(318,y+4,6,2);
+        g.setColour(juce::Colour(0xffc7ced7)); g.setFont(juce::FontOptions(10.0f,juce::Font::bold));
+        g.drawFittedText(labels[lane],328,y,39,10,juce::Justification::centredLeft,1);
+        const float baseline=static_cast<float>(y+10);
+        g.setColour(knobTrackColour); g.drawHorizontalLine(juce::roundToInt(baseline),x,x+w);
+        g.setColour(colours[lane]);
+        for (std::size_t i=0;i<mediaDisplay.count;++i)
+        {
+            const auto& f=mediaDisplay.frames[i];
+            const float peak=lane==0 ? f.input : lane==1 ? f.output : f.detail;
+            // Square-root amplitude scaling for audio, linear for dropout depth.
+            const float normalised=lane==2 && dropout ? std::clamp(peak,0.0f,1.0f)
+                : std::sqrt(std::clamp(peak/(lane==2 && noise ? .25f : 2.0f),0.0f,1.0f));
+            const float px=x+(static_cast<float>(simulantfx::mediaDisplay::frameCount-mediaDisplay.count+i)+.5f)*dx;
+            if (normalised>0.0f) g.drawLine(px,baseline,px,baseline-9.0f*normalised,dx*.83f);
+        }
+    }
+    g.setColour(juce::Colour(0xffc7ced7)); g.setFont(juce::FontOptions(10.0f,juce::Font::bold));
+    g.drawFittedText(detail,571,6,50,13,juce::Justification::centred,1);
+    const bool valid=mediaDisplay.count!=0;
+    const float peak=valid ? mediaDisplay.frames[mediaDisplay.count-1].detail : 0.0f;
+    const juce::String text=!valid ? juce::String("--") : dropout ? juce::String(juce::roundToInt(100.0f*peak))
+        : peak>0.0f ? juce::String(20.0f*std::log10(peak),1) : juce::String("-inf");
+    g.setColour(colours[2]); g.setFont(juce::FontOptions(13.0f,juce::Font::bold));
+    g.drawFittedText(text,571,19,50,13,juce::Justification::centred,1);
+    g.setColour(juce::Colour(0xffc7ced7)); g.setFont(juce::FontOptions(9.0f,juce::Font::bold));
+    g.drawFittedText(dropout ? "%" : "dBFS",571,33,50,11,juce::Justification::centred,1);
+}
+
 void SimulantAudioProcessorEditor::paintMediaHeader(juce::Graphics& g) const
 {
     using namespace simulantfx;
     using Id = modules::Id;
+    if (simulantfx::mediaDisplay::slot(static_cast<Id>(selectedModule)) >= 0)
+    {
+        paintSignalHeader(g);
+        return;
+    }
     const auto value = [this](const auto& info)
     {
         if (auto* param = processor.parameters.getParameter(info.id))
@@ -6211,44 +6328,8 @@ void SimulantAudioProcessorEditor::paintMediaHeader(juce::Graphics& g) const
         g.setColour(juce::Colour(0xffc7ced7)); g.setFont(juce::FontOptions(9.0f,juce::Font::bold));
         g.drawFittedText(sub,571,33,50,11,juce::Justification::centred,1);
     };
-    // These four-row strips report parameter settings, not measured signal levels.
-    const auto bars = [&g,&colours,&legend](const std::array<const char*,4>& names,const std::array<float,4>& amounts)
-    {
-        legend(names);
-        for(std::size_t i=0;i<amounts.size();++i)
-        {
-            const float y=10.0f+static_cast<float>(i)*9.0f;
-            g.setColour(knobTrackColour); g.fillRoundedRectangle(375.0f,y,188.0f,6.0f,1.0f);
-            const float width=188.0f*std::clamp(amounts[i],0.0f,1.0f);
-            if(width>0.0f) {g.setColour(colours[i]); g.fillRoundedRectangle(375.0f,y,width,6.0f,1.0f);}
-        }
-    };
     const auto pct = [&value](const auto& spec) {return value(spec)*.01f;};
-    if(selectedModule==modules::index(Id::tape))
-    {
-        namespace t=simulantfx::tape;
-        bars({{"DRIVE","HYST","BUMP","GAP"}},{{value(t::parameters[t::drive])/24.0f,pct(t::parameters[t::hysteresis]),pct(t::parameters[t::bump]),pct(t::parameters[t::gap])}});
-        readout("MACHINE",choice(t::parameters[t::machine],t::machineNames),choice(t::parameters[t::speed],t::speedNames));
-    }
-    else if(selectedModule==modules::index(Id::vhs))
-    {
-        namespace v=simulantfx::vhs;
-        bars({{"BAND","TRACK","SWITCH","DROP"}},{{pct(v::parameters[v::bandwidth]),pct(v::parameters[v::tracking]),pct(v::parameters[v::switching]),pct(v::parameters[v::dropout])}});
-        readout("FORMAT",choice(v::parameters[v::format],v::formatNames),choice(v::parameters[v::mode],v::modeNames)+" "+choice(v::parameters[v::speed],v::speedNames));
-    }
-    else if(selectedModule==modules::index(Id::wear))
-    {
-        namespace e=simulantfx::wear;
-        bars({{"RATE","DEPTH","OXIDE","CLUSTER"}},{{value(e::parameters[e::rate])/20.0f,pct(e::parameters[e::depth]),pct(e::parameters[e::oxide]),pct(e::parameters[e::cluster])}});
-        readout("PROFILE",choice(e::parameters[e::profile],e::profileNames),juce::String(value(e::parameters[e::length]),0)+" ms");
-    }
-    else if(selectedModule==modules::index(Id::noise))
-    {
-        namespace n=simulantfx::noise;
-        bars({{"HISS","HUM","BUZZ","STATIC"}},{{pct(n::parameters[n::hiss]),pct(n::parameters[n::hum]),pct(n::parameters[n::buzz]),pct(n::parameters[n::staticAmount])}});
-        readout("PROFILE",choice(n::parameters[n::profile],n::profileNames),juce::String(value(n::parameters[n::frequency]),0)+" Hz");
-    }
-    else if(selectedModule==modules::index(Id::motion))
+    if(selectedModule==modules::index(Id::motion))
     {
         namespace m=simulantfx::motion;
         legend({{"WOW","FLUTTER","DRIFT","FLUX"}});
@@ -6411,8 +6492,33 @@ void SimulantAudioProcessorEditor::paint(juce::Graphics& g)
     {
         // Independent module selector and contextual control panels.
         drawControlPanel(18.0f, 62.0f, 196.0f, 170.0f);
-        drawControlPanel(220.0f, 62.0f, 616.0f, 170.0f);
-        drawControlPanel(842.0f, 62.0f, 66.0f, 170.0f);
+        if (effectGrid::regular(selectedModule))
+        {
+            const auto group = [&drawControlPanel](int firstColumn, int columns)
+            {
+                drawControlPanel(static_cast<float>(effectGrid::panelX(firstColumn)), 62.0f,
+                    static_cast<float>(effectGrid::panelWidth(columns)), 170.0f);
+            };
+            if (selectedModule == simulantfx::modules::index(simulantfx::modules::Id::tone))
+            {
+                group(0, 1); group(1, 4); group(5, 1); group(6, 1);
+            }
+            else if (selectedModule == simulantfx::modules::index(simulantfx::modules::Id::vinyl))
+            {
+                group(0, 2); group(2, 5);
+            }
+            else
+                group(0, effectGrid::mainColumns);
+            group(7, 1); // BLEND / GAIN
+        }
+        else
+        {
+            drawControlPanel(static_cast<float>(effectGrid::origin), 62.0f,
+                effectGrid::panelWidth(effectGrid::masterColumn), 170.0f);
+        }
+        // The master is the same single-column panel on every FX page.
+        drawControlPanel(effectGrid::panelX(effectGrid::masterColumn), 62.0f,
+            effectGrid::panelWidth(1), 170.0f);
     }
 
     const juce::Rectangle<float> typeStrip(
@@ -6478,8 +6584,8 @@ void SimulantAudioProcessorEditor::resized()
     content.setTransform(
         juce::AffineTransform::scale(scale).translated(offsetX, offsetY));
 
-    constexpr int knobWidth = 60;
-    constexpr int labelWidth = 70;
+    constexpr int knobWidth = effectGrid::knobWidth;
+    constexpr int labelWidth = effectGrid::labelWidth;
     const auto placeDial = [knobWidth, labelWidth](
         Dial* dial, int knobX, int labelY)
     {
@@ -6510,7 +6616,9 @@ void SimulantAudioProcessorEditor::resized()
                           || i == simulantfx::modules::index(simulantfx::modules::Id::space)
                           || i == simulantfx::modules::index(simulantfx::modules::Id::echo)
                           || i == simulantfx::modules::index(simulantfx::modules::Id::playback);
-        modulePanels[i].setBounds(226, aligned ? 67 : 68, 604, aligned ? 159 : 158);
+        const bool separateLocal = effectGrid::regular(i);
+        modulePanels[i].setBounds(separateLocal ? effectGrid::componentOrigin : 226, aligned ? 67 : 68,
+            separateLocal ? effectGrid::componentWidth : 604, aligned ? 159 : 158);
     }
     if (transportPanel != nullptr)
         transportPanel->setBounds(modulePanels[simulantfx::modules::index(simulantfx::modules::Id::transport)].getLocalBounds());
@@ -6522,38 +6630,44 @@ void SimulantAudioProcessorEditor::resized()
     routingLater.setBounds(253, 115, 98, 26);
     routingReset.setBounds(361, 115, 98, 26);
     namespace tapeModel = simulantfx::tape;
-    constexpr std::array<std::size_t, tapeModel::count> tapeOrder {{
+    constexpr std::array<std::size_t, tapeModel::count - 2> tapeOrder {{
         tapeModel::machine, tapeModel::formula, tapeModel::speed, tapeModel::calibration,
         tapeModel::drive, tapeModel::bias, tapeModel::hysteresis, tapeModel::recordEq,
         tapeModel::bump, tapeModel::gap, tapeModel::azimuth, tapeModel::crosstalk,
-        tapeModel::playbackEq, tapeModel::noiseReduction, tapeModel::output, tapeModel::blend
+        tapeModel::playbackEq, tapeModel::noiseReduction
     }};
     for (std::size_t i = 0; i < tapeOrder.size(); ++i)
-        placeDial(tapeDials[tapeOrder[i]], 9 + static_cast<int>(i % 8) * 75,
-                  static_cast<int>(i / 8) * 87);
+        placeDial(tapeDials[tapeOrder[i]], effectGrid::knobX(static_cast<int>(i % 7)),
+                  static_cast<int>(i / 7) * 87);
+    placeDial(tapeDials[tapeModel::blend], effectGrid::knobX(7), 0);
+    placeDial(tapeDials[tapeModel::output], effectGrid::knobX(7), 87);
     namespace vinylModel = simulantfx::vinyl;
-    constexpr std::array<std::size_t, vinylModel::count> vinylOrder {{
-        vinylModel::pressing, vinylModel::cartridge, vinylModel::rpm, vinylModel::drive,
-        vinylModel::stylus, vinylModel::groove, vinylModel::warp, vinylModel::wear,
-        vinylModel::dust, vinylModel::scratch, vinylModel::crackle, vinylModel::rumble,
-        vinylModel::skip, vinylModel::width, vinylModel::output, vinylModel::blend
+    constexpr std::array<std::size_t, vinylModel::count - 2> vinylOrder {{
+        vinylModel::pressing, vinylModel::cartridge, vinylModel::stylus, vinylModel::groove,
+        vinylModel::warp, vinylModel::wear, vinylModel::dust, vinylModel::rpm,
+        vinylModel::width, vinylModel::scratch, vinylModel::crackle, vinylModel::rumble,
+        vinylModel::skip, vinylModel::drive
     }};
     for (std::size_t i = 0; i < vinylOrder.size(); ++i)
-        placeDial(vinylDials[vinylOrder[i]], 9 + static_cast<int>(i % 8) * 75,
-                  static_cast<int>(i / 8) * 87);
+        placeDial(vinylDials[vinylOrder[i]], effectGrid::knobX(static_cast<int>(i % 7)),
+                  static_cast<int>(i / 7) * 87);
+    placeDial(vinylDials[vinylModel::blend], effectGrid::knobX(7), 0);
+    placeDial(vinylDials[vinylModel::output], effectGrid::knobX(7), 87);
     namespace vhsModel = simulantfx::vhs;
-    constexpr std::array<std::size_t, vhsModel::count> vhsOrder {{
+    constexpr std::array<std::size_t, vhsModel::count - 2> vhsOrder {{
         vhsModel::mode, vhsModel::speed, vhsModel::field, vhsModel::format,
         vhsModel::deck, vhsModel::drive, vhsModel::bandwidth, vhsModel::compression,
         vhsModel::tracking, vhsModel::switching, vhsModel::jitter, vhsModel::hiss,
-        vhsModel::dropout, vhsModel::width, vhsModel::output, vhsModel::blend
+        vhsModel::dropout, vhsModel::width
     }};
     for (std::size_t i = 0; i < vhsOrder.size(); ++i)
-        placeDial(vhsDials[vhsOrder[i]], 9 + static_cast<int>(i % 8) * 75,
-                  static_cast<int>(i / 8) * 87);
+        placeDial(vhsDials[vhsOrder[i]], effectGrid::knobX(static_cast<int>(i % 7)),
+                  static_cast<int>(i / 7) * 87);
+    placeDial(vhsDials[vhsModel::blend], effectGrid::knobX(7), 0);
+    placeDial(vhsDials[vhsModel::output], effectGrid::knobX(7), 87);
     // Use the spare horizontal space between the adjacent headings only.
     if (auto* bandwidthDial = vhsDials[vhsModel::bandwidth])
-        bandwidthDial->label.setBounds(450, 0, 79, 13);
+        bandwidthDial->label.setBounds(effectGrid::knobX(6) - 9, 0, 79, 13);
     const auto placeRadioGroup = [](ParameterRadioGroup& group, int x, int options, bool centreHeading)
     {
         group.heading.setBounds(x - 4, 0, 74, dca::compactRadio::headingHeight);
@@ -6582,7 +6696,7 @@ void SimulantAudioProcessorEditor::resized()
                 70, dca::compactRadio::rowHeight);
     };
     for (std::size_t i = 0; i < vhsRadioGroups.size(); ++i)
-        placeRadioGroup(vhsRadioGroups[i], 4 + static_cast<int>(i) * 75,
+        placeRadioGroup(vhsRadioGroups[i], effectGrid::columnOffset(static_cast<int>(i)) + 7,
                         static_cast<int>(vhsModel::parameters[vhsRadioControls[i]].maximum) + 1,
                         vhsRadioControls[i] != vhsModel::speed);
     // Centre the complete new radio columns within the former knob cells,
@@ -6610,109 +6724,144 @@ void SimulantAudioProcessorEditor::resized()
                 dca::compactRadio::firstRowOffset + static_cast<int>(option) * dca::compactRadio::rowPitch,
                 left + width - x, dca::compactRadio::rowHeight);
     };
-    placeNewRadioGroup(vinylRpmRadioGroup, 2 * 75, 75);
-    placeNewRadioGroup(echoHeadsRadioGroup, 0, 75);
+    placeNewRadioGroup(vinylRpmRadioGroup, effectGrid::columnOffset(0), effectGrid::radioWidth(1));
+    vinylRpmRadioGroup.heading.setTopLeftPosition(vinylRpmRadioGroup.heading.getX(), 87);
+    for (auto& option : vinylRpmRadioGroup.options)
+        option.setTopLeftPosition(option.getX(), option.getY()+87);
+    placeNewRadioGroup(echoHeadsRadioGroup, effectGrid::columnOffset(0), effectGrid::radioWidth(1));
     echoHeadsRadioGroup.heading.setTopLeftPosition(echoHeadsRadioGroup.heading.getX(), 87);
     for (auto& option : echoHeadsRadioGroup.options)
         option.setTopLeftPosition(option.getX(), option.getY()+87);
     namespace motionModel = simulantfx::motion;
-    constexpr std::array<std::size_t, motionModel::count> motionOrder {{
+    constexpr std::array<std::size_t, motionModel::count - 2> motionOrder {{
         motionModel::profile, motionModel::wow, motionModel::flutter, motionModel::drift,
         motionModel::flux, motionModel::chorus, motionModel::scrapeFlutter, motionModel::shape,
         motionModel::stereo, motionModel::wowRate, motionModel::flutterRate, motionModel::driftRate,
-        motionModel::fluxRate, motionModel::chorusRate, motionModel::output, motionModel::blend
+        motionModel::fluxRate, motionModel::chorusRate
     }};
     for (std::size_t i = 0; i < motionOrder.size(); ++i)
-        placeDial(motionDials[motionOrder[i]], 9 + static_cast<int>(i % 8) * 75,
-                  static_cast<int>(i / 8) * 87);
+        placeDial(motionDials[motionOrder[i]], effectGrid::knobX(static_cast<int>(i % 7)),
+                  static_cast<int>(i / 7) * 87);
+    placeDial(motionDials[motionModel::blend], effectGrid::knobX(7), 0);
+    placeDial(motionDials[motionModel::output], effectGrid::knobX(7), 87);
     namespace wearModel = simulantfx::wear;
-    constexpr std::array<std::size_t, wearModel::count> wearOrder {{
+    constexpr std::array<std::size_t, wearModel::count - 2> wearOrder {{
         wearModel::profile, wearModel::rate, wearModel::depth, wearModel::length,
         wearModel::recovery, wearModel::cluster, wearModel::oxide, wearModel::age,
         wearModel::damage, wearModel::sensitivity, wearModel::scrape, wearModel::flake,
-        wearModel::spread, wearModel::tone, wearModel::output, wearModel::blend
+        wearModel::spread, wearModel::tone
     }};
     for (std::size_t i = 0; i < wearOrder.size(); ++i)
-        placeDial(wearDials[wearOrder[i]], 9 + static_cast<int>(i % 8) * 75,
-                  static_cast<int>(i / 8) * 87);
+        placeDial(wearDials[wearOrder[i]], effectGrid::knobX(static_cast<int>(i % 7)),
+                  static_cast<int>(i / 7) * 87);
+    placeDial(wearDials[wearModel::blend], effectGrid::knobX(7), 0);
+    placeDial(wearDials[wearModel::output], effectGrid::knobX(7), 87);
     namespace noiseModel = simulantfx::noise;
-    constexpr std::array<std::size_t, noiseModel::count> noiseOrder {{
+    constexpr std::array<std::size_t, noiseModel::count - 2> noiseOrder {{
         noiseModel::profile, noiseModel::hiss, noiseModel::hum, noiseModel::frequency,
         noiseModel::buzz, noiseModel::interference, noiseModel::staticAmount, noiseModel::crackle,
         noiseModel::rumble, noiseModel::tone, noiseModel::follow, noiseModel::attack,
-        noiseModel::release, noiseModel::width, noiseModel::output, noiseModel::blend
+        noiseModel::release, noiseModel::width
     }};
     for (std::size_t i = 0; i < noiseOrder.size(); ++i)
-        placeDial(noiseDials[noiseOrder[i]], 9 + static_cast<int>(i % 8) * 75,
-                  static_cast<int>(i / 8) * 87);
+        placeDial(noiseDials[noiseOrder[i]], effectGrid::knobX(static_cast<int>(i % 7)),
+                  static_cast<int>(i / 7) * 87);
+    placeDial(noiseDials[noiseModel::blend], effectGrid::knobX(7), 0);
+    placeDial(noiseDials[noiseModel::output], effectGrid::knobX(7), 87);
     namespace digitalModel = simulantfx::digital;
-    constexpr std::array<std::size_t, digitalModel::count> digitalOrder {{
+    constexpr std::array<std::size_t, digitalModel::count - 2> digitalOrder {{
         digitalModel::profile, digitalModel::bits, digitalModel::rate, digitalModel::compand,
         digitalModel::dither, digitalModel::jitter, digitalModel::alias, digitalModel::hold,
         digitalModel::drive, digitalModel::bias, digitalModel::error, digitalModel::glitch,
-        digitalModel::tone, digitalModel::spread, digitalModel::output, digitalModel::blend
+        digitalModel::tone, digitalModel::spread
     }};
     for (std::size_t i = 0; i < digitalOrder.size(); ++i)
-        placeDial(digitalDials[digitalOrder[i]], 9 + static_cast<int>(i % 8) * 75,
-                  static_cast<int>(i / 8) * 87);
+        placeDial(digitalDials[digitalOrder[i]], effectGrid::knobX(static_cast<int>(i % 7)),
+                  static_cast<int>(i / 7) * 87);
+    placeDial(digitalDials[digitalModel::blend], effectGrid::knobX(7), 0);
+    placeDial(digitalDials[digitalModel::output], effectGrid::knobX(7), 87);
     namespace toneModel = simulantfx::tone;
-    constexpr std::array<std::size_t, toneModel::count> toneOrder {{
+    constexpr std::array<std::size_t, toneModel::count - 2> toneOrder {{
         toneModel::profile, toneModel::bassfreq, toneModel::midfreq, toneModel::midwidth,
-        toneModel::treblefreq, toneModel::lowcut, toneModel::highcut, toneModel::drive,
+        toneModel::treblefreq, toneModel::lowcut, toneModel::drive,
         toneModel::tilt, toneModel::bass, toneModel::mid, toneModel::presence,
-        toneModel::treble, toneModel::width, toneModel::output, toneModel::blend
+        toneModel::treble, toneModel::highcut, toneModel::width
     }};
     for (std::size_t i = 0; i < toneOrder.size(); ++i)
-        placeDial(toneDials[toneOrder[i]], 9 + static_cast<int>(i % 8) * 75,
-                  static_cast<int>(i / 8) * 87);
+        placeDial(toneDials[toneOrder[i]], effectGrid::knobX(static_cast<int>(i % 7)),
+                  static_cast<int>(i / 7) * 87);
+    placeDial(toneDials[toneModel::blend], effectGrid::knobX(7), 0);
+    placeDial(toneDials[toneModel::output], effectGrid::knobX(7), 87);
     namespace playbackModel = simulantfx::creative;
-    constexpr std::array<std::size_t, 4> playbackTop {{ playbackModel::mode, playbackModel::speed,
-        playbackModel::pitch, playbackModel::length }};
-    constexpr std::array<std::size_t, 5> playbackBottom {{ playbackModel::position, playbackModel::grain,
-        playbackModel::fade, playbackModel::output, playbackModel::blend }};
+    constexpr std::array<std::size_t, 3> playbackTop {{ playbackModel::mode, playbackModel::grain,
+        playbackModel::length }};
+    constexpr std::array<std::size_t, 4> playbackBottom {{ playbackModel::position, playbackModel::speed,
+        playbackModel::pitch, playbackModel::fade }};
+    // Use the same seven-column pitch as the other effect pages.
+    constexpr int playbackLengthX = effectGrid::knobX(2);
     for (std::size_t i = 0; i < playbackTop.size(); ++i)
-        placeDial(creativeDials[playbackTop[i]], 100 + static_cast<int>(i) * 115, 0);
-    placeDial(creativeDials[playbackModel::division], 445, 0);
-    playbackSyncButton.setBounds(527, 44, 60, 14);
+        placeDial(creativeDials[playbackTop[i]], effectGrid::knobX(static_cast<int>(i)), 0);
+    placeDial(creativeDials[playbackModel::division], playbackLengthX, 0);
+    // Centre the LED on the rotary drawing region, not the value text box.
+    if (auto* dial = creativeDials[playbackModel::length])
+    {
+        const auto rotary = dial->slider.getLookAndFeel().getSliderLayout(dial->slider).sliderBounds;
+        const int centreY = dial->slider.getY() + juce::roundToInt(static_cast<float>(rotary.getY()+rotary.getHeight())*.5f);
+        playbackSyncButton.setBounds(effectGrid::knobX(3), centreY-7, 60, 14);
+    }
     for (std::size_t i = 0; i < playbackBottom.size(); ++i)
-        placeDial(creativeDials[playbackBottom[i]], 44 + static_cast<int>(i) * 114, 87);
+        placeDial(creativeDials[playbackBottom[i]], effectGrid::knobX(static_cast<int>(i)), 87);
+    placeDial(creativeDials[playbackModel::quantise], effectGrid::knobX(4), 0);
+    // Give the direction group the remaining two top-row grid cells.
+    placeNewRadioGroup(playbackDirectionGroup, effectGrid::columnOffset(5), effectGrid::radioWidth(2));
+    placeDial(creativeDials[playbackModel::scatter], effectGrid::knobX(4), 87);
+    placeDial(creativeDials[playbackModel::spread], effectGrid::knobX(5), 87);
+    playbackCaptureButton.setBounds(effectGrid::knobX(6), 101, 60, 24);
+    playbackRetrigButton.setBounds(effectGrid::knobX(6), 130, 60, 24);
+    placeDial(creativeDials[playbackModel::blend], effectGrid::knobX(7), 0);
+    placeDial(creativeDials[playbackModel::output], effectGrid::knobX(7), 87);
     namespace dynamicsModel = simulantfx::dynamics;
-    constexpr std::array<std::size_t, dynamicsModel::count> dynamicsOrder {{
+    constexpr std::array<std::size_t, dynamicsModel::count - 2> dynamicsOrder {{
         dynamicsModel::profile, dynamicsModel::threshold, dynamicsModel::ratio, dynamicsModel::knee,
         dynamicsModel::attack, dynamicsModel::release, dynamicsModel::adapt, dynamicsModel::detector,
         dynamicsModel::scfreq, dynamicsModel::link, dynamicsModel::punch, dynamicsModel::warmth,
-        dynamicsModel::ceiling, dynamicsModel::makeup, dynamicsModel::output, dynamicsModel::blend
+        dynamicsModel::ceiling, dynamicsModel::makeup
     }};
     for (std::size_t i = 0; i < dynamicsOrder.size(); ++i)
-        placeDial(dynamicsDials[dynamicsOrder[i]], 9 + static_cast<int>(i % 8) * 75,
-                  static_cast<int>(i / 8) * 87);
+        placeDial(dynamicsDials[dynamicsOrder[i]], effectGrid::knobX(static_cast<int>(i % 7)),
+                  static_cast<int>(i / 7) * 87);
+    placeDial(dynamicsDials[dynamicsModel::blend], effectGrid::knobX(7), 0);
+    placeDial(dynamicsDials[dynamicsModel::output], effectGrid::knobX(7), 87);
     namespace spaceModel = simulantfx::space;
-    constexpr std::array<std::size_t, spaceModel::count> spaceOrder {{
+    constexpr std::array<std::size_t, spaceModel::count - 2> spaceOrder {{
         spaceModel::profile, spaceModel::predelay, spaceModel::size, spaceModel::decay,
         spaceModel::early, spaceModel::modulation, spaceModel::diffusion, spaceModel::damp,
         spaceModel::lowcut, spaceModel::highcut, spaceModel::spring, spaceModel::grain,
-        spaceModel::width, spaceModel::rate, spaceModel::output, spaceModel::blend
+        spaceModel::width, spaceModel::rate
     }};
     for (std::size_t i = 0; i < spaceOrder.size(); ++i)
-        placeDial(spaceDials[spaceOrder[i]], 9 + static_cast<int>(i % 8) * 75,
-                  static_cast<int>(i / 8) * 87);
+        placeDial(spaceDials[spaceOrder[i]], effectGrid::knobX(static_cast<int>(i % 7)),
+                  static_cast<int>(i / 7) * 87);
+    placeDial(spaceDials[spaceModel::blend], effectGrid::knobX(7), 0);
+    placeDial(spaceDials[spaceModel::output], effectGrid::knobX(7), 87);
     namespace echoModel = simulantfx::echo;
-    constexpr std::array<std::size_t, 16> echoOrder {{
+    constexpr std::array<std::size_t, 14> echoOrder {{
         echoModel::profile, echoModel::time, echoModel::spacing, echoModel::feedback,
-        echoModel::smear, echoModel::drive, echoModel::wow, echoModel::flutter,
-        echoModel::heads, echoModel::age, echoModel::lowcut, echoModel::highcut,
-        echoModel::cross, echoModel::width, echoModel::output, echoModel::blend
+        echoModel::smear, echoModel::drive, echoModel::wow,
+        echoModel::heads, echoModel::flutter, echoModel::age, echoModel::lowcut,
+        echoModel::highcut, echoModel::cross, echoModel::width
     }};
     for (std::size_t i = 0; i < echoOrder.size(); ++i)
     {
-        const int row = static_cast<int>(i / 8);
-        const int col = static_cast<int>(i % 8);
-        placeDial(echoDials[echoOrder[i]], 9 + col * 75, row * 87);
+        const int row = static_cast<int>(i / 7);
+        const int col = static_cast<int>(i % 7);
+        placeDial(echoDials[echoOrder[i]], effectGrid::knobX(col), row * 87);
     }
-    placeDial(echoDials[echoModel::division], 84, 0);
-    echoSyncButton.setBounds(84, 71, 60, 14);
-    placeDial(mixDial, 845, 67);
-    placeDial(outputDial, 845, 154);
+    placeDial(echoDials[echoModel::blend], effectGrid::knobX(7), 0);
+    placeDial(echoDials[echoModel::output], effectGrid::knobX(7), 87);
+    placeDial(echoDials[echoModel::division], effectGrid::knobX(1), 0);
+    echoSyncButton.setBounds(effectGrid::knobX(1), 71, 60, 14);
+    layoutMasterControls();
 
     versionLabel.setBounds(designWidth - 57, 2, 50, 12);
     // Match the actual fitted drawable, not the full available logo space.
@@ -6749,7 +6898,6 @@ void SimulantAudioProcessorEditor::resized()
         browserMixDial->label.setBounds(designWidth - 118, 2, 58, 12);
         browserMixDial->slider.setBounds(designWidth - 104, 16, 30, 30);
     }
-    mixLockButton.setBounds(891, 66, 14, 14);
     bypassButton.setBounds(designWidth - 47, 16, 30, 30);
 
     presetFolderLabel.setBounds(28, 66, 252, 14);
@@ -6792,6 +6940,34 @@ void SimulantAudioProcessorEditor::resized()
 
 void SimulantAudioProcessorEditor::timerCallback()
 {
+    const int desiredMedia = isShowing() && !presetBrowserOpen
+        ? simulantfx::mediaDisplay::slot(static_cast<simulantfx::modules::Id>(selectedModule)) : -1;
+    if (desiredMedia != mediaCaptureSlot)
+    {
+        mediaCaptureSlot = desiredMedia;
+        mediaDisplay = {};
+        lastMediaPublication = desiredMedia>=0 ? processor.getMediaHistory(static_cast<std::size_t>(desiredMedia)).publication() : 0;
+        processor.requestMediaDisplay(desiredMedia);
+    }
+    if (desiredMedia>=0)
+    {
+        const auto& history = processor.getMediaHistory(static_cast<std::size_t>(desiredMedia));
+        const auto word = history.publication();
+        const auto now = juce::Time::getMillisecondCounter();
+        if (!processor.isModuleEnabled(static_cast<simulantfx::modules::Id>(selectedModule)) || !bypassButton.getToggleState())
+        {
+            mediaDisplay = {};
+            lastMediaPublication = word;
+        }
+        else if (word != lastMediaPublication)
+        {
+            lastMediaPublication = word;
+            mediaDisplay = history.read(word);
+            lastMediaUpdateMs = now;
+        }
+        else if (mediaDisplay.count != 0 && now-lastMediaUpdateMs>500u)
+            mediaDisplay = {};
+    }
     const bool showDynamics = isShowing() && !presetBrowserOpen
         && selectedModule == simulantfx::modules::index(simulantfx::modules::Id::dynamics);
     if (showDynamics != dynamicsCaptureRequested)

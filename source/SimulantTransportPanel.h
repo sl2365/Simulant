@@ -26,8 +26,8 @@ private:
     void showSequencerPanel (bool shouldShow);
     void updatePages();
     void updateQuickControls();
-    juce::TextButton characterButton { "CHARACTER" };
-    bool showingCharacter = false;
+    juce::TextButton characterBankButton { "CHAR 1" };
+    bool showingMotionBank = false;
 
     SimulantTransport& processor;
     std::unique_ptr<juce::LookAndFeel_V4> smallButtonLookAndFeel;

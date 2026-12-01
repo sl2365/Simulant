@@ -37,7 +37,7 @@ inline constexpr std::array<Parameter, count> parameters {{
     { "vhs_compression", "COMP", "VHS Compression", "Increase level-dependent playback compression.", 0, 100, 1, 15, "%" },
     { "vhs_field", "FIELD", "VHS Field Rate", "Choose 50 Hz or 59.94 Hz field timing for periodic video-head artefacts.", 0, 1, 1, 0, "" },
     { "vhs_width", "WIDTH", "VHS Width", "Adjust stereo width from mono to exaggerated separation.", 0, 200, 1, 100, "%" },
-    { "vhs_output", "OUTPUT", "VHS Output", "Trim processed videotape playback before local blend.", -18, 18, 0.1f, 0, "dB" },
+    { "vhs_output", "GAIN", "VHS Gain", "Trim processed videotape playback before local blend.", -18, 18, 0.1f, 0, "dB" },
     { "vhs_blend", "BLEND", "VHS Blend", "Blend the incoming signal with simulated videotape playback.", 0, 100, 1, 100, "%" },
     { "vhs_format", "FORMAT", "VHS Format", "Select a videotape format character profile independently of audio mode and nominal speed.", 0, 4, 1, 0, "" },
     { "vhs_deck", "DECK", "VHS Deck", "Select playback electronics and mechanical condition character.", 0, 3, 1, 0, "" }
@@ -137,6 +137,8 @@ public:
         targetHighpass = coefficient((target[mode] > .5f ? 15.0f : 75.0f + 20.0f * target[speed]) * targetProfile[1]);
         if (immediate) { current = target; profile = targetProfile; lowpass = targetLowpass; highpass = targetHighpass; }
     }
+    // Current dropout contribution to wet-path attenuation, before local blend.
+    float displayDropout() const noexcept { return .97f * current[dropout] * dropoutLevel; }
     void process(float& left, float& right, bool stereo) noexcept
     {
         if (capacity == 0) return;

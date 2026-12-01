@@ -37,7 +37,7 @@ inline constexpr std::array<Parameter, count> parameters {{
     { "vinyl_wear", "WEAR", "Vinyl Wear", "Increase worn-groove treble loss and signal-dependent mistracking.", 0, 100, 1, 0, "%" },
     { "vinyl_skip", "SKIP", "Vinyl Skip", "Replay a progressively longer section of the previous revolution; 100% locks one revolution until reduced.", 0, 100, 1, 0, "%" },
     { "vinyl_width", "WIDTH", "Vinyl Width", "Adjust stereo width from mono to exaggerated separation.", 0, 200, 1, 100, "%" },
-    { "vinyl_output", "OUTPUT", "Vinyl Output", "Trim processed record playback before local blend.", -18, 18, 0.1f, 0, "dB" },
+    { "vinyl_output", "GAIN", "Vinyl Gain", "Trim processed record playback before local blend.", -18, 18, 0.1f, 0, "dB" },
     { "vinyl_blend", "BLEND", "Vinyl Blend", "Blend the incoming signal with simulated record playback.", 0, 100, 1, 100, "%" },
     { "vinyl_pressing", "RECORD", "Vinyl Record", "Select record material and format characteristics; RPM remains independent.", 0, 6, 1, 0, "" },
     { "vinyl_cartridge", "CART", "Vinyl Cartridge", "Select a cartridge and stylus tracking profile.", 0, 5, 1, 1, "" }

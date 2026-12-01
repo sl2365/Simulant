@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include "SimulantSequencer.h"
 #include "SimulantModules.h"
+#include "SimulantMediaDisplay.h"
 #include "SimulantRouting.h"
 #include "SimulantFoundation.h"
 #include "SimulantTransport.h"
@@ -62,6 +63,7 @@ public:
     bool isSequencerColourLocked() const noexcept { return colourLocked.load(); }
     void toggleSequencerColourLock();
     bool isMidiLearnTarget(const juce::String& id) const;
+    void nudgeSequencerPattern(bool gates, int displacement);
     static juce::Array<juce::File> listUserSequences();
     int getSelectedWaveform() const noexcept { return selectedWaveform; }
     juce::File getSelectedUserSequence() const { return selectedUserSequence; }
@@ -78,6 +80,13 @@ public:
     // Last tempo sampled by the audio callback; safe for editor reads.
     double getCurrentBpm() const noexcept
     { return static_cast<double>(displayBpm.load(std::memory_order_relaxed)); }
+    void requestPlaybackAction(unsigned action) noexcept { playbackActions.fetch_or(action, std::memory_order_relaxed); }
+    void requestMediaDisplay(int slot) noexcept
+    {
+        for (std::size_t i=0;i<mediaHistories.size();++i)
+            mediaHistories[i].setRequested(static_cast<int>(i)==slot);
+    }
+    const simulantfx::mediaDisplay::History& getMediaHistory(std::size_t i) const noexcept { return mediaHistories[i]; }
     void requestDynamicsDisplay(bool on) noexcept { dynamicsHistory.setRequested(on); }
     const simulantfx::dynamics::display::History& getDynamicsHistory() const noexcept { return dynamicsHistory; }
     simulantfx::routing::Order getRoutingOrder() const noexcept
@@ -109,6 +118,8 @@ private:
     static constexpr std::array<const char*, 3> colourIds {{ "sequencerHue", "sequencerSaturation", "sequencerLuminance" }};
     std::atomic<int> instanceZoom { 100 };
     std::atomic<float> displayBpm { 120.0f };
+    std::atomic<unsigned> playbackActions { 0 };
+    static_assert(std::atomic<unsigned>::is_always_lock_free, "Playback action queue must be lock-free");
     static_assert(std::atomic<float>::is_always_lock_free, "Display tempo must be lock-free");
     std::array<std::atomic<float>, 3> defaultColour {};
     std::array<std::atomic<float>*, 3> colourValues {};
@@ -122,6 +133,9 @@ private:
     juce::File selectedUserSequence;
     static constexpr int midiCCCount = 120; // Channel-mode CCs 120–127 are reserved.
     std::array<std::atomic<std::uint64_t>, midiCCCount> midiIncoming {};
+    // Sum relative ticks rather than coalescing them into the last CC value.
+    // Unsigned modular arithmetic is sufficient for circular 32-step shifts.
+    std::array<std::atomic<unsigned>, midiCCCount> midiRelativePending {};
     std::array<std::uint64_t, midiCCCount> midiConsumed {};
     std::array<juce::String, midiCCCount> midiMapping {};
     std::atomic<std::uint64_t> midiLatest { 0 };
@@ -135,7 +149,7 @@ private:
     void updateMidiCapture();
     void loadMidiMappings();
     void saveMidiMappings() const;
-    static constexpr int stateSchemaVersion = 28;
+    static constexpr int stateSchemaVersion = 29;
     static constexpr int channelCount = 2;
     using LinearSmoother = juce::SmoothedValue<
         float, juce::ValueSmoothingTypes::Linear>;
@@ -244,6 +258,7 @@ private:
     bool toneAwake = false;
     simulantfx::dynamics::Engine dynamics;
     simulantfx::dynamics::display::History dynamicsHistory;
+    std::array<simulantfx::mediaDisplay::History,4> mediaHistories;
     LinearSmoother dynamicsFade;
     bool dynamicsAwake = false;
     simulantfx::creative::Engine creative;

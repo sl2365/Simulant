@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Simulant VERSION 0.29.6 LANGUAGES C CXX)
+project(Simulant VERSION 0.30.8 LANGUAGES C CXX)
 
 set(JUCE_DIR "${CMAKE_CURRENT_LIST_DIR}/../../_Tools/JUCE/_9.0.4")
 if(NOT EXISTS "${JUCE_DIR}/CMakeLists.txt")
@@ -36,7 +36,7 @@ juce_add_binary_data(SimulantResources SOURCES ${ARTWORK_SOURCES})
 
 juce_generate_juce_header(Simulant)
 target_sources(Simulant PRIVATE
-    PluginProcessor.cpp PluginProcessor.h SimulantModules.h SimulantRouting.h SimulantFoundation.h SimulantTape.h SimulantVinyl.h SimulantVhs.h SimulantMediaCommon.h SimulantMotion.h SimulantWear.h SimulantNoise.h SimulantDigital.h SimulantTone.h SimulantDynamics.h SimulantCreative.h SimulantDelayLine.h SimulantSpace.h SimulantEcho.h
+    PluginProcessor.cpp PluginProcessor.h SimulantModules.h SimulantRouting.h SimulantFoundation.h SimulantTape.h SimulantVinyl.h SimulantVhs.h SimulantMediaCommon.h SimulantMediaDisplay.h SimulantMotion.h SimulantWear.h SimulantNoise.h SimulantDigital.h SimulantTone.h SimulantDynamics.h SimulantCreative.h SimulantDelayLine.h SimulantSpace.h SimulantEcho.h
     PluginEditor.cpp PluginEditor.h MidiLearnIcon.h InterfaceStateLogic.h
     SimulantSequencer.h SimulantTransport.h SimulantTransportGate.h SimulantTransportCurves.h SimulantTransport.cpp
     SimulantTransportPanel.h SimulantTransportPanel.cpp)

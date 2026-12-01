@@ -18,7 +18,7 @@ inline constexpr std::array<media::Parameter, count> parameters {{
     { "dynamics_warmth", "WARM", "Dynamics Warmth", "Add soft tape-style saturation after compression.", 0, 100, 1, 0, "%" },
     { "dynamics_ceiling", "CEILING", "Dynamics Ceiling", "Limit instantaneous wet signal peaks to this ceiling.", -18, 6, 0.1f, 6, "dB" },
     { "dynamics_makeup", "MAKEUP", "Dynamics Makeup Gain", "Restore gain after compression before limiting.", -12, 24, 0.1f, 0, "dB" },
-    { "dynamics_output", "OUTPUT", "Dynamics Output", "Trim the locally processed signal after limiting.", -18, 18, 0.1f, 0, "dB" },
+    { "dynamics_output", "GAIN", "Dynamics Gain", "Trim the locally processed signal after limiting.", -18, 18, 0.1f, 0, "dB" },
     { "dynamics_blend", "BLEND", "Dynamics Blend", "Mix the local dry and processed signal.", 0, 100, 1, 100, "%" },
     { "dynamics_profile", "PROFILE", "Dynamics Profile", "Select a compressor response character without moving the other controls.", 0, 5, 1, 0, "" },
     { "dynamics_adapt", "ADAPT", "Dynamics Adaptive Release", "Extend recovery after sustained gain reduction while retaining faster recovery from short peaks.", 0, 100, 1, 0, "%" }

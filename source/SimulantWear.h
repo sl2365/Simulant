@@ -17,7 +17,7 @@ inline constexpr std::array<media::Parameter, count> parameters {{
     { "wear_flake", "FLAKE", "Wear Flake", "Add short impulsive defects as coating flakes away.", 0, 100, 1, 0, "%" },
     { "wear_spread", "SPREAD", "Wear Spread", "Blend correlated damage toward independent channel damage.", 0, 100, 1, 0, "%" },
     { "wear_tone", "TONE", "Wear Defect Tone", "Low-pass frequency of scrape and flake noise.", 300, 12000, 10, 4500, "Hz" },
-    { "wear_output", "OUTPUT", "Wear Output", "Trim the locally processed signal before blend.", -18, 18, 0.1f, 0, "dB" },
+    { "wear_output", "GAIN", "Wear Gain", "Trim the locally processed signal before blend.", -18, 18, 0.1f, 0, "dB" },
     { "wear_blend", "BLEND", "Wear Blend", "Blend incoming audio with the locally processed signal.", 0, 100, 1, 100, "%" },
     { "wear_profile", "PROFILE", "Wear Profile", "Select the underlying physical damage characteristics without changing the other control settings.", 0, 5, 1, 0, "" },
     { "wear_cluster", "CLUSTER", "Wear Cluster", "Probability of repeated dropouts in short groups of damaged media.", 0, 100, 1, 0, "%" }
@@ -69,6 +69,13 @@ public:
         targetAgePole = media::pole(sr, 20000.0f * std::pow(.045f, smooth.target[age]));
         smooth.target[output] = media::gain(c[output]);
         if (immediate) { smooth.current = smooth.target; agePole = targetAgePole; }
+    }
+    // Maximum actual wet-path dropout depth across the active channels.
+    float displayDropout(bool stereoInput) const noexcept
+    {
+        const auto& c = smooth.current;
+        const float other = stereoInput ? media::mix(events[0].loss, events[1].loss, c[spread]) : events[0].loss;
+        return c[depth] * std::max(events[0].loss, other);
     }
     void process(float& left, float& right, bool stereoInput) noexcept
     {

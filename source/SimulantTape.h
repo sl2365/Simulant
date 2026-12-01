@@ -37,7 +37,7 @@ inline constexpr std::array<Parameter, count> parameters {{
     { "tape_recordEq", "REC EQ", "Tape Record EQ", "Adjust high-frequency emphasis before magnetic recording.", -12, 12, 0.1f, 0, "dB" },
     { "tape_playbackEq", "PLAY EQ", "Tape Playback EQ", "Adjust high-frequency emphasis after playback.", -12, 12, 0.1f, 0, "dB" },
     { "tape_nr", "NR", "Tape Noise Reduction", "Apply level-dependent treble pre-emphasis and complementary playback de-emphasis.", 0, 100, 1, 0, "%" },
-    { "tape_output", "OUTPUT", "Tape Output", "Trim the processed tape signal before local blend.", -18, 18, 0.1f, 0, "dB" },
+    { "tape_output", "GAIN", "Tape Gain", "Trim the processed tape signal before local blend.", -18, 18, 0.1f, 0, "dB" },
     { "tape_blend", "BLEND", "Tape Blend", "Blend the incoming signal with the tape recording/playback signal.", 0, 100, 1, 100, "%" },
     { "tape_machine", "MACHINE", "Tape Machine", "Select independent transport and head geometry, bandwidth, bass response and electronic headroom.", 0, 8, 1, 0, "" },
     { "tape_calibration", "CAL", "Tape Calibration", "Adjust nominal recording reference level and magnetic compression with reference-level compensation.", -6, 6, 0.1f, 0, "dB" }

@@ -587,7 +587,7 @@ public:
             const auto text=shaping?juce::String("BEND ")+juce::String(juce::roundToInt(val*100))+"%":juce::String(view==0?"SPEED ":"AMOUNT ")+juce::String(juce::roundToInt((view==0?tc::pitchSpeed(val):val)*100))+"%";
             g.setColour(juce::Colour(0xffd7ffe0));g.drawText(text,graph.toNearestInt().reduced(5,3),juce::Justification::centredBottom,false);
         }
-        if(processor.isWaveformDisplayEnabled())
+        if(view == 0 && processor.isWaveformDisplayEnabled())
         {
             juce::Graphics::ScopedSaveState traceState(g);
             g.reduceClipRegion(graph.toNearestInt());
@@ -1030,7 +1030,7 @@ public:
         waveformDisplayButton.setName("WAVEFORM DISPLAY");
         waveformDisplayButton.getProperties().set("midiLearnId", "transport_traceDisplay");
         waveformDisplayButton.setTooltip
-            ("Show or hide the persistent tape-speed trace over all three envelopes");
+            ("Show or hide the persistent tape-speed trace on the PITCH envelope");
 
         fullSpeedMuteButton.onClick = [this]
         {
@@ -1358,12 +1358,12 @@ SimulantTransportPanel::SimulantTransportPanel (SimulantTransport& p, juce::Look
     updateTimingModeText();
     updateBottomControlText();
     updateMotionButtonColours();
-    characterButton.setLookAndFeel(smallButtonLookAndFeel.get());
-    characterButton.setClickingTogglesState(true);
-    characterButton.setTooltip("Additional flutter, transition muting and local blend controls.");
-    characterButton.setName("CHARACTER");
-    characterButton.onClick = [this] { showingCharacter = characterButton.getToggleState(); showingSequencer = showingSetup = false; updatePages(); };
-    addAndMakeVisible(characterButton);
+    characterBankButton.setLookAndFeel(smallButtonLookAndFeel.get());
+    characterBankButton.setClickingTogglesState(true);
+    characterBankButton.setTooltip("Switch between Drive, Mute At, Blend and Wow, Flutter, Flux without changing their settings.");
+    characterBankButton.setName("CHARACTER BANK");
+    characterBankButton.onClick = [this] { showingMotionBank = characterBankButton.getToggleState(); updateQuickControls(); };
+    addAndMakeVisible(characterBankButton);
     sequencerViewButton.setButtonText("SEQ");
     sequencerViewButton.getProperties().set("embeddedLed", true);
     sequencerViewButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xffc2c4c3));
@@ -1407,10 +1407,10 @@ SimulantTransportPanel::SimulantTransportPanel (SimulantTransport& p, juce::Look
         label->setName(slider->getName()); label->setTooltip(slider->getTooltip());
         label->setInterceptsMouseClicks(true, false);
     }
-    // The six possible quick controls share four slots. No duplicate attachments.
-    for (auto* slider : { &pitchAmountSlider, &filterAmountSlider, &volumeAmountSlider, &driveSlider, &fluxSlider, &wowSlider })
+    // All nine controls share four compact slots; attachments remain independent.
+    for (auto* slider : resetSliders)
         slider->setTextBoxStyle(juce::Slider::TextBoxBelow, false, 44, 18);
-    for (auto* label : { &pitchAmountValueLabel, &filterAmountValueLabel, &volumeAmountValueLabel, &driveValueLabel, &fluxValueLabel, &wowValueLabel })
+    for (auto* label : targetLabels)
         label->compactHeading = true;
     const std::array<ResetSlider*, 3> amounts { &pitchAmountSlider, &filterAmountSlider, &volumeAmountSlider };
     for (int i=0; i<3; ++i)
@@ -1486,7 +1486,7 @@ SimulantTransportPanel::~SimulantTransportPanel()
     stopTimer();
     for (auto& dial : playDials) dial.setLookAndFeel(nullptr);
     setupPanel.reset();
-    characterButton.setLookAndFeel(nullptr);
+    characterBankButton.setLookAndFeel(nullptr);
     setupButton.setLookAndFeel (nullptr);
     upButton.setLookAndFeel (nullptr);
     downButton.setLookAndFeel (nullptr);
@@ -1590,14 +1590,13 @@ void SimulantTransportPanel::updateMotionButtonColours()
     downButton.setColour (juce::TextButton::buttonOnColourId, down);
 }
 
-void SimulantTransportPanel::showSetupPanel(bool value) { showingSetup = value; showingCharacter = showingSequencer = false; updatePages(); }
-void SimulantTransportPanel::showSequencerPanel(bool value) { showingSequencer = value; showingSetup = showingCharacter = false; updatePages(); }
+void SimulantTransportPanel::showSetupPanel(bool value) { showingSetup = value; showingSequencer = false; updatePages(); }
+void SimulantTransportPanel::showSequencerPanel(bool value) { showingSequencer = value; showingSetup = false; updatePages(); }
 void SimulantTransportPanel::updatePages()
 {
     setupButton.setToggleState(showingSetup, juce::dontSendNotification);
-    characterButton.setToggleState(showingCharacter, juce::dontSendNotification);
     sequencerViewButton.setToggleState(showingSequencer, juce::dontSendNotification);
-    const bool graph = !showingCharacter && !showingSequencer;
+    const bool graph = !showingSequencer;
     timingBar->setVisible(graph); envelopeEditor->setVisible(graph);
     envelopeResetButton.setVisible(graph);
     setupButton.setVisible(graph);
@@ -1605,8 +1604,6 @@ void SimulantTransportPanel::updatePages()
     updatePlayDialVisibility();
     sequencerEnableLed->setVisible(true);
     timingModeButton.setVisible(graph);
-    const std::array<juce::Component*, 6> characterOnly { &muteAtSlider, &muteAtValueLabel, &flutterSlider, &flutterValueLabel, &mixSlider, &mixValueLabel };
-    for (auto* component : characterOnly) component->setVisible(showingCharacter);
     updateQuickControls();
     resized(); repaint();
 }
@@ -1621,8 +1618,16 @@ void SimulantTransportPanel::updateQuickControls()
         amounts[static_cast<size_t>(i)]->setVisible(visible && i == view);
         labels[static_cast<size_t>(i)]->setVisible(visible && i == view);
     }
-    const std::array<juce::Component*, 6> quick { &driveSlider, &driveValueLabel, &fluxSlider, &fluxValueLabel, &wowSlider, &wowValueLabel };
-    for (auto* component : quick) component->setVisible(visible);
+    const std::array<juce::Component*, 6> levelBank { &driveSlider, &driveValueLabel,
+        &muteAtSlider, &muteAtValueLabel, &mixSlider, &mixValueLabel };
+    const std::array<juce::Component*, 6> motionBank { &wowSlider, &wowValueLabel,
+        &flutterSlider, &flutterValueLabel, &fluxSlider, &fluxValueLabel };
+    for (auto* component : levelBank) component->setVisible(visible && !showingMotionBank);
+    for (auto* component : motionBank) component->setVisible(visible && showingMotionBank);
+    characterBankButton.setToggleState(showingMotionBank, juce::dontSendNotification);
+    characterBankButton.setButtonText(showingMotionBank ? "CHAR 2" : "CHAR 1");
+    characterBankButton.setEnabled(visible);
+    characterBankButton.setAlpha(visible ? 1.0f : .32f);
 }
 void SimulantTransportPanel::updatePlayDialVisibility()
 {
@@ -1663,7 +1668,7 @@ void SimulantTransportPanel::resized()
     // Independent mode selector overlays the Play button, not its trigger gesture.
     triggerModeButton.setBounds(8, 8, 18, 18);
     triggerModeButton.toFront(false);
-    characterButton.setBounds(180, 29, 74, 23);
+    characterBankButton.setBounds(180, 29, 74, 23);
     upPowerButton.setBounds(114, 6, 14, 14); downPowerButton.setBounds(185, 6, 14, 14);
     upPowerButton.toFront(false); downPowerButton.toFront(false);
     // Keep original design sizes and scale both graph components uniformly.
@@ -1704,18 +1709,13 @@ void SimulantTransportPanel::resized()
         slider.setBounds(x + 9, 104, 44, 48);
         label.setBounds(x, 89, 62, 13);
     };
-    placeQuick(pitchAmountSlider, pitchAmountValueLabel, 0);
-    placeQuick(filterAmountSlider, filterAmountValueLabel, 0);
-    placeQuick(volumeAmountSlider, volumeAmountValueLabel, 0);
-    placeQuick(driveSlider, driveValueLabel, 1);
+    placeQuick(driveSlider, driveValueLabel, 0);
+    placeQuick(muteAtSlider, muteAtValueLabel, 1);
+    placeQuick(mixSlider, mixValueLabel, 2);
+    placeQuick(wowSlider, wowValueLabel, 0);
+    placeQuick(flutterSlider, flutterValueLabel, 1);
     placeQuick(fluxSlider, fluxValueLabel, 2);
-    placeQuick(wowSlider, wowValueLabel, 3);
-    const std::array<ResetSlider*, 3> sliders { &flutterSlider, &muteAtSlider, &mixSlider };
-    const std::array<TargetLabel*, 3> labels { &flutterValueLabel, &muteAtValueLabel, &mixValueLabel };
-    for (int i=0; i<3; ++i)
-    {
-        const int x = 287 + i * 115;
-        sliders[static_cast<size_t>(i)]->setBounds(x, 56, 60, 57);
-        labels[static_cast<size_t>(i)]->setBounds(x - 5, 43, 70, 13);
-    }
+    placeQuick(pitchAmountSlider, pitchAmountValueLabel, 3);
+    placeQuick(filterAmountSlider, filterAmountValueLabel, 3);
+    placeQuick(volumeAmountSlider, volumeAmountValueLabel, 3);
 }

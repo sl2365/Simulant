@@ -40,6 +40,7 @@ SimulantAudioProcessor::SimulantAudioProcessor()
     getPresetsDirectory().createDirectory();
     getSequencesDirectory().createDirectory();
     for (auto& event : midiIncoming) event.store(0, std::memory_order_relaxed);
+    for (auto& pending : midiRelativePending) pending.store(0, std::memory_order_relaxed);
     loadMidiMappings();
     updateMidiCapture();
 }
@@ -153,9 +154,45 @@ void SimulantAudioProcessor::applyLockedColour(juce::ValueTree& state)
     }
 }
 
+namespace
+{
+bool isRelativeNudge(const juce::String& id)
+{
+    return id == "sequencerStepNudge" || id == "sequencerGateNudge";
+}
+}
+
 bool SimulantAudioProcessor::isMidiLearnTarget(const juce::String& id) const
 {
-    return id == "sequencerWaveform" || id == "sequencerUserSequence" || parameters.getParameter(id) != nullptr;
+    return id == "sequencerWaveform" || id == "sequencerUserSequence"
+        || isRelativeNudge(id) || parameters.getParameter(id) != nullptr;
+}
+
+// Called only on the message thread, by either the editor arrows or MIDI.
+void SimulantAudioProcessor::nudgeSequencerPattern(bool gates, int displacement)
+{
+    constexpr int count = simulantfx::sequencer::stepCount;
+    if (displacement % count == 0) return;
+    std::array<juce::RangedAudioParameter*, count> cells {};
+    std::array<float, count> values {};
+    for (int i = 0; i < count; ++i)
+    {
+        const auto index = static_cast<std::size_t>(i);
+        cells[index] = parameters.getParameter(gates
+            ? simulantfx::sequencer::gateStepParameterId(i)
+            : simulantfx::sequencer::stepParameterId(i));
+        if (cells[index] == nullptr) return;
+        values[index] = cells[index]->convertFrom0to1(cells[index]->getValue());
+    }
+    for (int i = 0; i < count; ++i)
+    {
+        auto* p = cells[static_cast<std::size_t>(i)];
+        const auto source = static_cast<std::size_t>(
+            dca::interfaceState::nudgeSourceIndex(i, displacement, count));
+        p->beginChangeGesture();
+        p->setValueNotifyingHost(p->convertTo0to1(values[source]));
+        p->endChangeGesture();
+    }
 }
 
 juce::Array<juce::File> SimulantAudioProcessor::listUserSequences()
@@ -293,6 +330,7 @@ void SimulantAudioProcessor::clearMidiLearn(const juce::String& id)
     if (cc >= 0)
     {
         midiMapping[static_cast<std::size_t>(cc)].clear();
+        midiRelativePending[static_cast<std::size_t>(cc)].exchange(0, std::memory_order_acq_rel);
         saveMidiMappings();
     }
     updateMidiCapture();
@@ -306,8 +344,13 @@ void SimulantAudioProcessor::captureMidiCC(const juce::MidiBuffer& midi) noexcep
         if (event.numBytes != 3 || (event.data[0] & 0xf0) != 0xb0) continue;
         const int cc = event.data[1] & 0x7f;
         if (cc >= midiCCCount) continue;
+        const int value = event.data[2] & 0x7f;
+        const int delta = dca::interfaceState::relativeNudgeDelta(value);
+        if (delta != 0)
+            midiRelativePending[static_cast<std::size_t>(cc)].fetch_add(
+                static_cast<unsigned>(delta), std::memory_order_relaxed);
         const auto packed = (++midiSerial << 14) | (static_cast<std::uint64_t>(cc) << 7)
-            | static_cast<std::uint64_t>(event.data[2] & 0x7f);
+            | static_cast<std::uint64_t>(value);
         midiIncoming[static_cast<std::size_t>(cc)].store(packed, std::memory_order_release);
         midiLatest.store(packed, std::memory_order_release);
     }
@@ -327,13 +370,29 @@ void SimulantAudioProcessor::timerCallback()
             midiMapping[cc] = midiArmedId;
             midiArmedId.clear();
             saveMidiMappings();
-            // Apply the learning event even if this CC was already consumed.
-            dispatchMidiValue(midiMapping[cc], static_cast<int>(latest & 0x7f));
+            // Relative controls learn the CC without shifting the pattern.
+            // Discard the learning gesture (including any coalesced ticks).
+            if (isRelativeNudge(midiMapping[cc]))
+                midiRelativePending[cc].exchange(0, std::memory_order_acq_rel);
+            else
+                // Preserve the existing behaviour for absolute controls.
+                dispatchMidiValue(midiMapping[cc], static_cast<int>(latest & 0x7f));
         }
     }
     for (std::size_t cc = 0; cc < midiIncoming.size(); ++cc)
     {
         const auto event = midiIncoming[cc].load(std::memory_order_acquire);
+        const auto ticks = midiRelativePending[cc].exchange(0, std::memory_order_acq_rel);
+        if (isRelativeNudge(midiMapping[cc]))
+        {
+            static_assert(simulantfx::sequencer::stepCount == 32,
+                          "Relative CC accumulation uses modulo 32 arithmetic");
+            midiConsumed[cc] = event;
+            const int shift = static_cast<int>(ticks % 32u);
+            if (shift != 0)
+                nudgeSequencerPattern(midiMapping[cc] == "sequencerGateNudge", shift);
+            continue;
+        }
         if (event == midiConsumed[cc]) continue;
         midiConsumed[cc] = event;
         if (midiMapping[cc].isEmpty()) continue;
@@ -939,6 +998,10 @@ SimulantAudioProcessor::createParameterLayout()
             {
                 if (i == simulantfx::creative::mode)
                     return juce::String(simulantfx::creative::modeNames[static_cast<std::size_t>(juce::jlimit(0, 8, juce::roundToInt(value)))]);
+                if (i == simulantfx::creative::quantise)
+                    return juce::String(simulantfx::creative::quantiseNames[static_cast<std::size_t>(juce::jlimit(0,5,juce::roundToInt(value)))]);
+                if (i == simulantfx::creative::direction)
+                    return juce::String(simulantfx::creative::directionNames[static_cast<std::size_t>(juce::jlimit(0,2,juce::roundToInt(value)))]);
                 if (i == simulantfx::creative::timing) return juce::String(value >= .5f ? "Sync" : "Free");
                 if (i == simulantfx::creative::division)
                     return juce::String(simulantfx::creative::divisionNames[static_cast<std::size_t>(juce::jlimit(0, static_cast<int>(simulantfx::creative::divisionNames.size()) - 1, juce::roundToInt(value)))]);
@@ -952,6 +1015,12 @@ SimulantAudioProcessor::createParameterLayout()
                 if (i == simulantfx::creative::mode)
                     for (std::size_t m = 0; m < simulantfx::creative::modeNames.size(); ++m)
                         if (text.trim().equalsIgnoreCase(simulantfx::creative::modeNames[m])) return static_cast<float>(m);
+                if (i == simulantfx::creative::quantise)
+                    for (std::size_t m=0;m<simulantfx::creative::quantiseNames.size();++m)
+                        if (text.trim().equalsIgnoreCase(simulantfx::creative::quantiseNames[m])) return static_cast<float>(m);
+                if (i == simulantfx::creative::direction)
+                    for (std::size_t m=0;m<simulantfx::creative::directionNames.size();++m)
+                        if (text.trim().equalsIgnoreCase(simulantfx::creative::directionNames[m])) return static_cast<float>(m);
                 if (i == simulantfx::creative::timing)
                 {
                     if (text.trim().equalsIgnoreCase("Sync")) return 1.0f;
@@ -1212,6 +1281,7 @@ bool SimulantAudioProcessor::isBusesLayoutSupported(
 void SimulantAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     displayBpm.store(120.0f, std::memory_order_relaxed);
+    playbackActions.store(0, std::memory_order_relaxed);
     transport.prepareToPlay(sampleRate, getTotalNumInputChannels());
     transportScratch.setSize(channelCount, juce::jmax(1, samplesPerBlock));
     routingScratch.setSize(channelCount, transportScratch.getNumSamples());
@@ -1251,6 +1321,7 @@ void SimulantAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     resetSmoother(toneFade, isModuleEnabled(simulantfx::modules::Id::tone) ? 1.0f : 0.0f);
     dynamics.prepare(currentSampleRate);
     dynamicsHistory.prepare(currentSampleRate);
+    for (auto& history : mediaHistories) history.prepare(currentSampleRate);
     dynamicsAwake = false;
     resetSmoother(dynamicsFade, isModuleEnabled(simulantfx::modules::Id::dynamics) ? 1.0f : 0.0f);
     space.prepare(currentSampleRate);
@@ -1279,6 +1350,7 @@ void SimulantAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
 void SimulantAudioProcessor::releaseResources()
 {
     dynamicsHistory.clear();
+    for (auto& history : mediaHistories) history.clear();
     vinylDisplayWord.store(0, std::memory_order_relaxed);
     snapshotSequencerTargets(false);
     activeSequencerStep.store(-1, std::memory_order_relaxed);
@@ -1298,7 +1370,10 @@ float SimulantAudioProcessor::sanitiseSample(float sample, float limit) noexcept
 void SimulantAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     dynamicsHistory.clear();
+    for (auto& history : mediaHistories) history.clear();
     vinylDisplayWord.store(0, std::memory_order_relaxed);
+    playbackActions.store(0, std::memory_order_relaxed);
+    creative.cancelActions();
     captureMidiCC(midi);
     snapshotSequencerTargets(false);
     activeSequencerStep.store(-1, std::memory_order_relaxed);
@@ -1672,6 +1747,9 @@ void SimulantAudioProcessor::processBlock(
                 .store(-1.0f, std::memory_order_relaxed);
     }
     const bool captureDynamics = dynamicsHistory.beginBlock(dynamicsEnabled && load(raw.bypass) < 0.5f);
+    std::array<bool,4> captureMedia {};
+    for (std::size_t i=0;i<captureMedia.size();++i)
+        captureMedia[i] = mediaHistories[i].beginBlock(isModuleEnabled(simulantfx::mediaDisplay::ids[i]) && load(raw.bypass)<.5f);
     const bool spaceEnabled = isModuleEnabled(simulantfx::modules::Id::space);
     spaceFade.setTargetValue(spaceEnabled ? 1.0f : 0.0f);
     if (spaceEnabled || spaceFade.isSmoothing() || spaceFade.getCurrentValue() > 0.0f)
@@ -1730,6 +1808,7 @@ void SimulantAudioProcessor::processBlock(
     }
     // Creative playback follows the original TapeStopper and precedes Tape.
     const bool creativeEnabled = isModuleEnabled(simulantfx::modules::Id::playback);
+    const unsigned actions = playbackActions.exchange(0, std::memory_order_relaxed);
     creativeFade.setTargetValue(creativeEnabled ? 1.0f : 0.0f);
     if (creativeEnabled || creativeFade.isSmoothing() || creativeFade.getCurrentValue() > 0.0f)
     {
@@ -1739,6 +1818,27 @@ void SimulantAudioProcessor::processBlock(
         const double playbackBpm = creativeControls[simulantfx::creative::timing] >= .5f ? syncedEffectTempo() : bpm;
         if (!creativeAwake) creative.reset();
         creative.setControls(creativeControls, !creativeAwake, playbackBpm);
+        // Read the host transport only for an enabled, quantised PLAYBACK action.
+        bool playing = false;
+        double ppq = 0.0, gridBpm = playbackBpm;
+        if (creativeEnabled && (actions || creative.hasPendingAction()) && creativeControls[simulantfx::creative::quantise] >= .5f)
+        {
+            auto gridPosition = hostPosition;
+            if (!gridPosition.hasValue())
+                if (auto* playhead = getPlayHead()) gridPosition = playhead->getPosition();
+            if (gridPosition.hasValue())
+            {
+                const auto beat = gridPosition->getPpqPosition();
+                const auto tempo = gridPosition->getBpm();
+                if (beat && tempo && std::isfinite(*beat) && std::isfinite(*tempo) && *tempo > 0.0)
+                {
+                    playing = gridPosition->getIsPlaying(); ppq = *beat;
+                    gridBpm = juce::jlimit(10.0,1000.0,*tempo);
+                }
+            }
+        }
+        if (creativeEnabled) creative.beginBlock(actions, playing, ppq, gridBpm, sampleCount);
+        else creative.cancelActions();
         creativeAwake = true;
     }
     else
@@ -1790,9 +1890,11 @@ void SimulantAudioProcessor::processBlock(
                 wetRight[i] = right[offset + i] * inputGate;
             }
         }
-        const auto runEngine = [&](auto& engine, auto& smoother, bool& awake, bool enabled)
+        const auto runEngine = [&](auto& engine, auto& smoother, bool& awake, bool enabled, int mediaSlot = -1)
         {
             if (!awake) return;
+            auto* mediaHistory = mediaSlot >= 0 && captureMedia[static_cast<std::size_t>(mediaSlot)]
+                ? &mediaHistories[static_cast<std::size_t>(mediaSlot)] : nullptr;
             for (int i = 0; i < count; ++i)
             {
                 const float fade = smoother.getNextValue();
@@ -1811,6 +1913,29 @@ void SimulantAudioProcessor::processBlock(
                             dynamicsHistory.record(inputL, inputR, wetLeft[i], wetRight != nullptr ? wetRight[i] : wetLeft[i], meter);
                             continue;
                         }
+                    }
+                    if (mediaHistory != nullptr)
+                    {
+                        const float inputL = l, inputR = r;
+                        float detail = 0.0f;
+                        using Engine = std::decay_t<decltype(engine)>;
+                        if constexpr (std::is_same_v<Engine, simulantfx::noise::Engine>)
+                            engine.process(l, r, wetRight != nullptr, &detail);
+                        else
+                            engine.process(l, r, wetRight != nullptr);
+                        wetLeft[i] = blend(wetLeft[i], sanitiseSample(l, 64.0f), fade);
+                        if (wetRight != nullptr) wetRight[i] = blend(wetRight[i], sanitiseSample(r, 64.0f), fade);
+                        const float outputR = wetRight != nullptr ? wetRight[i] : wetLeft[i];
+                        if constexpr (std::is_same_v<Engine, simulantfx::vhs::Engine>)
+                            detail = engine.displayDropout();
+                        else if constexpr (std::is_same_v<Engine, simulantfx::wear::Engine>)
+                            detail = engine.displayDropout(wetRight != nullptr);
+                        else if constexpr (std::is_same_v<Engine, simulantfx::tape::Engine>)
+                            detail = (std::max)(std::abs(wetLeft[i]-inputL), std::abs(outputR-inputR));
+                        else if constexpr (std::is_same_v<Engine, simulantfx::noise::Engine>)
+                            detail *= fade;
+                        mediaHistory->record(inputL,inputR,wetLeft[i],outputR,detail);
+                        continue;
                     }
                     engine.process(l, r, wetRight != nullptr);
                     wetLeft[i] = blend(wetLeft[i], sanitiseSample(l, 64.0f), fade);
@@ -1854,12 +1979,12 @@ void SimulantAudioProcessor::processBlock(
                     break;
                 }
                 case Id::playback: runEngine(creative, creativeFade, creativeAwake, creativeEnabled); break;
-                case Id::tape: runEngine(tape, tapeFade, tapeAwake, tapeEnabled); break;
+                case Id::tape: runEngine(tape, tapeFade, tapeAwake, tapeEnabled, 0); break;
                 case Id::vinyl: runEngine(vinyl, vinylFade, vinylAwake, vinylEnabled); break;
-                case Id::vhs: runEngine(vhs, vhsFade, vhsAwake, vhsEnabled); break;
+                case Id::vhs: runEngine(vhs, vhsFade, vhsAwake, vhsEnabled, 1); break;
                 case Id::motion: runEngine(motion, motionFade, motionAwake, motionEnabled); break;
-                case Id::wear: runEngine(wear, wearFade, wearAwake, wearEnabled); break;
-                case Id::noise: runEngine(noise, noiseFade, noiseAwake, noiseEnabled); break;
+                case Id::wear: runEngine(wear, wearFade, wearAwake, wearEnabled, 2); break;
+                case Id::noise: runEngine(noise, noiseFade, noiseAwake, noiseEnabled, 3); break;
                 case Id::digital: runEngine(digital, digitalFade, digitalAwake, digitalEnabled); break;
                 case Id::tone: runEngine(tone, toneFade, toneAwake, toneEnabled); break;
                 case Id::dynamics: runEngine(dynamics, dynamicsFade, dynamicsAwake, dynamicsEnabled); break;

@@ -67,7 +67,7 @@ Select TAPE and switch on its amber LED. Set the global MIX to 100% to audition 
 | X-TALK | Additional cross-channel leakage above the machine's inherent leakage. X-TALK does not affect mono input. |
 | PLAY EQ | High-frequency shelving after playback, ±12 dB. |
 | NR | Level-dependent treble pre-emphasis and complementary de-emphasis, inspired by noise-reduction companding. |
-| OUTPUT | Local wet output trim, ±18 dB. |
+| GAIN | Local wet output trim, ±18 dB. |
 | BLEND | Local tape mix; 0% is dry, 100% is processed. |
 
 Machine and formulation are independent; selecting one does not change the other controls. For typical starting combinations use Studio/Studio/Auto, Mastering/High Out/Auto, Cassette/Ferric/Auto, Cassette/Metal/Auto, or Microcassette/Ferric/Auto. Custom is a wide-band, low-colour starting profile for manual tuning, not yet a full machine designer. Tape Loop is a coloration profile; actual looping is in PLAYBACK. Separate MOTION, WEAR, NOISE and ECHO modules provide their respective artefacts.
@@ -94,7 +94,7 @@ Select VINYL and enable its amber LED. For independent auditioning, disable all 
 | WEAR | Worn-groove treble loss and signal-dependent transient mistracking. |
 | SKIP | 0–99%: progressively longer previous-revolution replay, reaching full replacement within the retrace window at 25%. 100% (Lock): continuously repeat one captured revolution. |
 | WIDTH | Stereo width, 0–200%; mono input remains mono. |
-| OUTPUT | Local processed output level. |
+| GAIN | Local processed output level. |
 | BLEND | Local dry/wet balance. |
 
 With VINYL selected, the header beside the logo shows a live record position, the planned retrace window, active replay percentage, buffer/lock status and enabled dust/scratch markers. The display follows actual engine state and is read-only. Other audio modules have their own contextual header displays. Allow one revolution of input before testing retrace.
@@ -121,14 +121,14 @@ Select VHS and enable its amber LED. For independent auditioning, disable all ot
 | COMP | Level-dependent compression. |
 | FIELD | 50 Hz or 59.94 Hz field timing; affects tracking, switching and jitter when those controls are active. |
 | WIDTH | Stereo separation, 0–200%; 0% is mono at full local blend. |
-| OUTPUT | Local processed output trim, ±18 dB. |
+| GAIN | Local processed output trim, ±18 dB. |
 | BLEND | Local dry/wet balance. |
 
 FORMAT and DECK have independent, more pronounced tonal and electronic signatures at ordinary settings; they do not require raised noise or damage controls. VHS/Home retains the original neutral profile. The format and deck profiles are original audio-domain approximations, not measured hardware or AFM carrier encoder/decoder models. All combinations are allowed for creative use; some do not represent real recording configurations (for example, Video8 with linear VHS audio). Format and deck do not automatically change MODE or SPEED. The SP/LP/EP settings are nominal character profiles, not video-format-specific tape speed conversions. The 50/59.94 Hz field clock drives repeated disturbances. JITTER uses a causal, modulated short delay without fixed lookahead. The module preallocates its delay history, resets its state on fresh enable and sleeps after the 20 ms module fade. Higher DRIVE, COMP, BANDWIDTH reduction, SWITCH, JITTER, HISS and DROPOUT settings extend the creative range. More detailed RF mistracking, oversampling and noise-reduction circuits remain expansion possibilities. Compare at matched loudness.
 
 ### MOTION, WEAR and NOISE
 
-MOTION, WEAR and NOISE each use sixteen knobs and support automation, MIDI Learn, reset gestures and modulation target dragging. Switch on their independent LEDs; set global MIX to 100% and disable other modules to audition one engine in isolation. Each has local OUTPUT and BLEND controls. All three sleep after their module-power fade when disabled.
+MOTION, WEAR and NOISE each use sixteen knobs and support automation, MIDI Learn, reset gestures and modulation target dragging. Switch on their independent LEDs; set global MIX to 100% and disable other modules to audition one engine in isolation. Each has local GAIN and BLEND controls. All three sleep after their module-power fade when disabled.
 
 **MOTION:** PROFILE selects Neutral, Reel, Cassette, Turntable, VHS or Worn mechanical motion characteristics without moving other knobs. SCR FLUT adds fast contact-related pitch vibration (not noise). WOW/W RATE and FLUTTER/F RATE set the depth and frequency of cyclic timing variation. DRIFT/D RATE and FLUX/X RATE control slower and faster random motion. STEREO increases channel differences, SHAPE morphs the periodic waveform from sine to triangle, and CHORUS/C RATE mix a second moving head with adjustable rate. Motion uses causal, interpolated delays; the delay is part of the effect, not fixed host latency. Set all four motion depths, SCR FLUT and CHORUS to zero for no timing effect.
 
@@ -140,7 +140,7 @@ The factory signal order begins TAPESTOP → PLAYBACK → TAPE → VINYL → VHS
 
 ### DIGITAL, TONE and DYNAMICS
 
-Enable each module independently. DIGITAL, TONE and DYNAMICS use sixteen full-size knobs. Each provides local OUTPUT and BLEND, shared automation, MIDI Learn and sequencer label dragging.
+Enable each module independently. DIGITAL, TONE and DYNAMICS use sixteen full-size knobs. Each provides local GAIN and BLEND, shared automation, MIDI Learn and sequencer label dragging.
 
 #### DIGITAL
 
@@ -160,10 +160,14 @@ Enable each module independently. DIGITAL, TONE and DYNAMICS use sixteen full-si
 | GLITCH | Introduce intermittent repeated held samples. |
 | TONE | Low-pass filter the reconstructed signal. |
 | SPREAD | Decouple stereo sampling clocks. |
-| OUTPUT | Trim the locally processed signal. |
+| GAIN | Trim the locally processed signal. |
 | BLEND | Mix the local dry and processed signal. |
 
 #### TONE
+
+All regular effect pages use nine evenly spaced columns from x=220 to x=908: seven main columns, local BLEND/GAIN and master MIX/OUT. Every N-column panel has width N × (694/9) − 6 px, including the master single-column panel (approximately 71.11 px). The horizontal pitch is approximately 77.11 px, the row pitch is 87 px and every panel gap is 6 px. JUCE control positions are rounded independently to the nearest pixel. TAPESTOP and ROUTING retain their bespoke control positions with the surround adjusted to meet the same master gap. VINYL groups columns 1–2 and 3–7; TONE groups columns 1, 2–5, 6 and 7.
+
+The TONE controls are arranged in four visual groups: PROFILE/TILT, four EQ columns, LO CUT/HI CUT, and DRIVE/WIDTH. All groups retain the common seven-column knob grid; BLEND/GAIN remains in its own panel.
 
 PROFILE adds a separate frequency response after the existing EQ and speaker drive. Neutral leaves the original response unchanged. Speaker gives a rounded speaker-like response, Radio emphasises midrange, Cassette gives mild bandwidth loss and low-mid colour, Telephone strongly restricts bandwidth, and Horn emphasises upper mids with reduced bass. TILT changes the overall spectral balance around 1 kHz independently of the chosen profile. Negative values darken and positive values brighten; zero is neutral.
 
@@ -183,7 +187,7 @@ PROFILE adds a separate frequency response after the existing EQ and speaker dri
 | PRESENCE | Boost or cut the upper-mid presence band. |
 | DRIVE | Apply soft speaker-style saturation. |
 | WIDTH | Adjust the stereo side level. |
-| OUTPUT | Trim the locally processed signal. |
+| GAIN | Trim the locally processed signal. |
 | BLEND | Mix the local dry and processed signal. |
 
 #### DYNAMICS
@@ -204,14 +208,16 @@ PROFILE adds a separate frequency response after the existing EQ and speaker dri
 | WARM | Add soft tape-style saturation after compression. |
 | CEILING | Limit instantaneous wet signal peaks to this ceiling. |
 | MAKEUP | Restore gain after compression before limiting. |
-| OUTPUT | Trim the locally processed signal after limiting. |
+| GAIN | Trim the locally processed signal after limiting. |
 | BLEND | Mix the local dry and processed signal. |
 
-DIGITAL uses causal sampling and interpolation, not a fixed-latency resampler; clock rates are capped at the host sample rate. TONE uses compact first-order frequency bands, not a calibrated parametric EQ. DYNAMICS uses a soft-knee compressor, transient shaping and a sample-peak ceiling (not a true-peak or lookahead limiter). Some controls require related effects to be audible; stereo controls require stereo input. The DIGITAL profiles are creative converter approximations, not measured hardware or actual compressed audio codecs. Neutral with COMPAND at zero retains the original digital processing. TONE profiles are creative cascaded filter responses, not measured speaker impulse responses or standardised recording EQ curves. Neutral with TILT at zero retains the original EQ processing. Multiple EQ boosts can exceed unity; use OUTPUT to compensate. DYNAMICS profiles vary effective attack, release, ratio, knee, detector balance and threshold; these are creative response approximations rather than circuit models. Neutral with ADAPT at zero retains the original compression. Increase ADAPT for more sustained recovery and lower values for faster recovery. CEILING acts before OUTPUT, so positive output gain can exceed the selected ceiling.
+DIGITAL uses causal sampling and interpolation, not a fixed-latency resampler; clock rates are capped at the host sample rate. TONE uses compact first-order frequency bands, not a calibrated parametric EQ. DYNAMICS uses a soft-knee compressor, transient shaping and a sample-peak ceiling (not a true-peak or lookahead limiter). Some controls require related effects to be audible; stereo controls require stereo input. The DIGITAL profiles are creative converter approximations, not measured hardware or actual compressed audio codecs. Neutral with COMPAND at zero retains the original digital processing. TONE profiles are creative cascaded filter responses, not measured speaker impulse responses or standardised recording EQ curves. Neutral with TILT at zero retains the original EQ processing. Multiple EQ boosts can exceed unity; use GAIN to compensate. DYNAMICS profiles vary effective attack, release, ratio, knee, detector balance and threshold; these are creative response approximations rather than circuit models. Neutral with ADAPT at zero retains the original compression. Increase ADAPT for more sustained recovery and lower values for faster recovery. CEILING acts before GAIN, so positive output gain can exceed the selected ceiling.
 
-When DYNAMICS is selected and enabled, the header shows three seconds of scrolling peak envelopes: grey is the module input, green is its output (including local BLEND and OUTPUT), amber is the maximum combined compressor/sample-peak limiter reduction per time slice, and red is the current internal ceiling. The legend is arranged vertically to the left of the full-height waveform. The numeric GR value reports the latest slice. The ceiling is before output trim and blend, not a limit on the displayed output. Waveform amplitudes use a compressed visual scale with +6 dBFS at the boundary; the GR trace spans 0–24 dB. The display stops collecting when hidden or internally bypassed.
+When DYNAMICS is selected and enabled, the header shows three seconds of scrolling peak envelopes: grey is the module input, green is its output (including local BLEND and GAIN), amber is the maximum combined compressor/sample-peak limiter reduction per time slice, and red is the current internal ceiling. The legend is arranged vertically to the left of the full-height waveform. The numeric GR value reports the latest slice. The ceiling is before output trim and blend, not a limit on the displayed output. Waveform amplitudes use a compressed visual scale with +6 dBFS at the boundary; the GR trace spans 0–24 dB. The display stops collecting when hidden or internally bypassed.
 
 ### Playback — creative playback
+
+PLAYBACK uses the common seven-column effect grid. The top row contains MODE, GRAIN, LENGTH/DIVISION, SYNC, QUANTISE and the DIRECTION group (spanning the final two cells). The bottom row contains POSITION, SPEED, PITCH, FADE, SCATTER, SPREAD and stacked CAPTURE/RETRIG buttons. Local BLEND and GAIN remain in their separate panel.
 
 Select PLAYBACK and enable its independent amber LED. TAPESTOP does not need to be enabled; leave it off when auditioning PLAYBACK alone. The existing Play, UP/DOWN, Character and 64-step Play sequencer remain in TAPESTOP; PLAYBACK defaults off. The two engines run in series when both are active. Switching pages does not switch the effect off.
 
@@ -226,10 +232,16 @@ Select PLAYBACK and enable its independent amber LED. TAPESTOP does not need to 
 | POSITION | Position within recent history for Scratch/Stretch or a captured window for Freeze/Stutter/Loop. |
 | GRAIN | Grain length, 10–250 ms; also sets the repeated fragment length for Stutter and the grain size for Freeze. |
 | FADE | Grain overlap shape and loop seam crossfade duration. |
-| OUTPUT | Local output gain. |
+| QUANTISE | Off, 1/16, 1/8, 1/4, 1/2 or 1/1; schedules manual actions to the next host beat-grid boundary. Independent of SYNC. |
+| DIRECTION | Forward, Reverse or Ping-Pong for Stutter and Loop. Ping-Pong reverses at both ends; a full round trip takes two fragment lengths. |
+| SCATTER | Random grain source-position variation, 0–100%, bounded by available history. |
+| SPREAD | Stereo grain read-position separation, 0–100%; bounded to a quarter grain length or 20 ms per channel. |
+| CAPTURE | Record fresh audio starting at the trigger point. Input passes while the new window fills; the old capture is replaced. |
+| RETRIG | Restart an already captured fragment/window without recording new audio. No action until a capture exists. |
+| GAIN | Local output gain. |
 | BLEND | Local dry/wet balance. |
 
-Variable, Half, Quarter and Reverse use overlapping rolling grains. Scratch scrubs recent audio using POSITION and SPEED. Stretch advances the grain source at SPEED while reading the grains at the independent PITCH ratio. This is a causal rolling-buffer effect, not offline time stretching or a sample-accurate tempo slicer. Freeze uses overlapping grains from a captured window, Stutter repeats a short fragment, and Loop repeats the full selected window. The held modes capture after enough input history is available; change MODE or disable and re-enable PLAYBACK after its fade to capture again. On initial enable the dry signal passes while the required history fills. Actual buffering time depends on LENGTH, POSITION and GRAIN. The engine preallocates nine seconds of history per channel (the rolling FREE history remains five seconds); variable delay is part of the sound, not compensated fixed plugin latency. SYNC uses the host tempo even if the shared sequencer is off, with a 120 BPM fallback if unavailable. PLAYBACK offers eleven note divisions, from 1/32 and 1/16T through 1/1. The synced window is bounded to 50–4000 ms. In Loop, a pre-roll seam crossfade preserves the selected repeat period once sufficient history has been captured. Stutter and Freeze still use GRAIN for the shorter repeated fragment. Changing tempo or capture length after capture may require recapturing to obtain a longer window. SYNC matches duration to tempo, not the phase of the host beat grid; capture is not quantised to bar boundaries. Captured audio is not saved in presets and playback requires the host to continue calling the audio processor. All eleven parameters support host automation, MIDI Learn and shared modulation-sequencer assignment; rotary reset gestures and the power LED retain their existing behaviour. Inactive controls are dimmed but remain editable for preparing another mode. SPEED is active in Variable, Scratch and Stretch; PITCH only in Stretch; LENGTH/DIVISION, SYNC and POSITION in Scratch, Stretch, Freeze, Stutter and Loop; GRAIN in every mode except Loop. SYNC parameters can be selected in the sequencer target list.
+Variable, Half, Quarter and Reverse use overlapping rolling grains. Scratch scrubs recent audio using POSITION and SPEED. Stretch advances the grain source at SPEED while reading the grains at the independent PITCH ratio. This is a causal rolling-buffer effect, not offline time stretching or a sample-accurate tempo slicer. Freeze uses overlapping grains from a captured window, Stutter repeats a short fragment, and Loop repeats the full selected window. The held modes initially capture after enough input history is available; use CAPTURE to record a fresh window, or RETRIG to restart the current capture. On initial enable the dry signal passes while the required history fills. Actual buffering time depends on LENGTH, POSITION and GRAIN. The engine preallocates nine seconds of history per channel (the rolling FREE history remains five seconds); variable delay is part of the sound, not compensated fixed plugin latency. SYNC uses the host tempo even if the shared sequencer is off, with a 120 BPM fallback if unavailable. PLAYBACK offers eleven note divisions, from 1/32 and 1/16T through 1/1. The synced window is bounded to 50–4000 ms. In Loop, a pre-roll seam crossfade preserves the selected repeat period once sufficient history has been captured. Stutter and Freeze still use GRAIN for the shorter repeated fragment. Changing tempo or capture length after capture may require recapturing to obtain a longer window. SYNC matches duration to tempo, not the phase of the host beat grid. QUANTISE independently schedules manual CAPTURE and RETRIG on the next selected beat-grid boundary when valid playing host PPQ and tempo are available; with Off, stopped transport or missing timing information, actions run immediately. Manual capture and retrigger use a short 5 ms output transition. Multiple queued clicks of the same action coalesce; if both actions are pending, capture takes priority. Quantised actions follow the host beat grid at audio-block processing resolution, with an in-block sample offset. Captured audio is not saved in presets and playback requires the host to continue calling the audio processor. All fifteen saved parameters support host automation, MIDI Learn and shared modulation-sequencer assignment; rotary reset gestures and the power LED retain their existing behaviour. Inactive controls are dimmed but remain editable for preparing another mode. SPEED is active in Variable, Scratch and Stretch; PITCH only in Stretch; LENGTH/DIVISION, SYNC and POSITION in Scratch, Stretch, Freeze, Stutter and Loop; GRAIN in every mode except Loop. QUANTISE applies to Freeze/Stutter/Loop, DIRECTION to Stutter/Loop, and SCATTER/SPREAD to granular modes (Variable through Freeze). SPREAD requires stereo. SYNC and the four new settings can be selected in the sequencer target list. CAPTURE/RETRIG are momentary editor actions, not stored or automatable parameters. Automatic initial capture is unchanged.
 
 ### Tapestop — TapeStopper
 
@@ -240,14 +252,14 @@ The three envelope tabs are PITCH (cyan/blue), FILTER (orange/brown) and VOLUME 
 - Drag a point in either axis with its direction's mouse button.
 - Double-click empty graph space with the appropriate button to add a point (up to nine). Alt-click a point to remove it. Double-click an existing point to reset its incoming segment bend.
 - Shift-drag a segment vertically with the appropriate direction button to adjust its curvature. The reset icon restores both curves in the selected tab.
-- PITCH ranges from +200% at the top through 100% and 0% to -100% at the bottom. Negative values reverse recorded audio; zero holds the read head. Acceleration above 100% is possible only while enough lag behind the live write head exists. Reverse is limited by valid recorded history; the oldest boundary follows the rolling buffer. The red trace shows the actual bounded read-head speed over all three envelope views (always using the pitch scale), when trace visibility is enabled. The separate global Envelope has been removed.
+- PITCH ranges from +200% at the top through 100% and 0% to -100% at the bottom. Negative values reverse recorded audio; zero holds the read head. Acceleration above 100% is possible only while enough lag behind the live write head exists. Reverse is limited by valid recorded history; the oldest boundary follows the rolling buffer. The red trace shows actual bounded read-head speed on the PITCH envelope only, when trace visibility is enabled. It is not a filter or volume trace. The separate global Envelope has been removed.
 - FILTER and VOLUME use the full graph from no attenuation at the top to maximum attenuation at the bottom. Their contextual amount controls beneath PLAY scale their effects. They work independently of PITCH. MUTE AT (default 100%) mutes according to transition travel. Lower it to mute earlier in the transition. FULL SPEED MUTE is intended for send use.
-- The four compact controls beneath PLAY are contextual PITCH AMT / FLTR AMT / VOL AMT, DRIVE, FLUX and WOW. Amount colours match the envelope LEDs. PITCH AMT defaults to 100%; 0% uses normal playback speed, 50% halves deviations from normal speed, and 100% applies the full signed-speed curve. Independent FLUX can still vary playback speed. CHARACTER exposes FLUTTER, MUTE AT and BLEND, with the same quick controls available beneath PLAY. The quick controls are hidden while SETUP or SEQ occupies that space. The settings cog retains FULL SPEED MUTE, NORMAL/REVERSED and trace visibility.
+- The four compact controls beneath PLAY default to DRIVE, MUTE AT, BLEND and the contextual PITCH AMT / FLTR AMT / VOL AMT on the right. The CHAR 1 / CHAR 2 toggle switches the first three slots between DRIVE / MUTE AT / BLEND and WOW / FLUTTER / FLUX without hiding the graph, changing any parameter values or moving the amount knob. Amount rotary colours match the envelope LEDs; headings use the standard grey or assigned sequencer colour. PITCH AMT defaults to 100%; 0% uses normal playback speed, 50% halves deviations from normal speed, and 100% applies the full signed-speed curve. Independent FLUX can still vary playback speed. Both banks remain active in the DSP regardless of visibility. The bank choice is editor-only and defaults to CHAR 1 on editor creation. The quick controls are hidden and the bank toggle dimmed while SETUP or SEQ occupies that space; the selected bank is retained on returning. The settings cog retains FULL SPEED MUTE, NORMAL/REVERSED and trace visibility.
 - The independent 64-step Play sequencer retains RATE, BEGIN, END, OFFSET, SYNC, RESET and its enable LED. BEGIN and END set the inclusive step range. OFFSET rotates phase. Drag steps to paint them; reverse direction in the same row without releasing the mouse to switch between painting and erasing. The sequencer runs while the host transport is running; the shared modulation sequencer is independent. When the Play sequencer relinquishes control, an old manual latch does not resume automatically.
 
 Assigned `::` parameter headings across the interface use the current sequencer HUE/SAT/LUM colour. Unassigned headings are grey. TAPESTOP amount knobs retain their own envelope-coloured rotary indicators.
 
-The 30-second tape history and 30-ms character buffer are preallocated. The off module still records its input history. No extra fixed latency is introduced. Envelope parameters are saved with the current preset/host state, and the original eight TAPESTOP modulation targets remain unchanged, with PITCH AMT appended as target 208. The development preset/host schema is 28; earlier development states are not migrated.
+The 30-second tape history and 30-ms character buffer are preallocated. The off module still records its input history. No extra fixed latency is introduced. Envelope parameters are saved with the current preset/host state, and the original eight TAPESTOP modulation targets remain unchanged, with PITCH AMT appended as target 208. The development preset/host schema is 29; earlier development states are not migrated.
 
 ### SPACE and ECHO
 
@@ -271,7 +283,7 @@ Enable either module independently. Local BLEND defaults to 70% for both; global
 | SPRING | Blend a dispersive all-pass network for spring-like coloration. |
 | GRAIN | Add coarse sample-and-hold and quantisation to the wet tail. |
 | WIDTH | Adjust reverberation stereo separation. |
-| OUTPUT | Trim the locally processed signal. |
+| GAIN | Trim the locally processed signal. |
 | BLEND | Mix the dry signal and reverberation. |
 
 A four-line modulated feedback delay network with two input diffusion stages per channel, stronger wet output and independent resonant spring-like coloration. Profiles vary effective path size, decay, diffusion, damping, spring/grain character and stereo width; they are creative approximations, not measured impulse responses. Neutral with EARLY at zero retains the original processing. EARLY adds a short three-tap reflection set per channel, with a bounded blend into the existing tail. SIZE spans 15–300%, DECAY spans 0.1–24 seconds, and M RATE spans 0.1–12 Hz. MOD ranges from gentle motion to deep pitch sweeps (up to 12 ms, limited by reflection delay). GRAIN progressively reduces the wet sample rate and quantisation resolution (approximately 450 Hz and 1/8 amplitude increments at maximum). SPRING is not a physical spring model. DECAY is approximate and affected by other settings.
@@ -292,7 +304,7 @@ A four-line modulated feedback delay network with two input diffusion stages per
 | HI CUT | Limit the bandwidth of playback heads. |
 | CROSS | Cross the stereo feedback paths for alternating repeats. |
 | WIDTH | Adjust echo stereo separation. |
-| OUTPUT | Trim the locally processed signal. |
+| GAIN | Trim the locally processed signal. |
 | BLEND | Mix the input and echo signal. |
 
 TIME is free-running 1–1000 ms with SYNC off. SYNC on selects nine musical note lengths, with a 1–4000 ms limit and 120 BPM fallback if host tempo is unavailable. Both settings are saved independently. HEADS selects one to three taps, with SPACING affecting the additional heads. Feedback returns from the longest head, with 100% on the knob corresponding to a bounded 0.97 maximum feedback gain. DRIVE increases recording gain into saturation; WOW and FLUTTER extend to 24 ms and 5 ms respectively, scaled down for short delays. AGE and both cuts also colour the first repeat. Short times and modulation give comb/flange-like effects; through-zero flanging is outside this implementation.
@@ -329,6 +341,8 @@ MIDI Learn and existing assignments remain available when the plug-in’s own Po
 Click the MIDI socket beside Random, left-click an outlined parameter, then move a hardware MIDI CC control. The CC badge appears at the bottom centre of its outline. Right-click an outlined parameter to clear its assignment. Click the MIDI icon again to leave Learn mode. Mappings remain active with the editor closed and are saved independently of presets in `Simulant_Data/Settings/MidiLearn.ini`. The host must deliver MIDI CC messages to the plug-in.
 
 
+For the shared 32-step sequencer, enable SEQ and MIDI Learn, then click the outlined STEPS arrow pair or GATE arrow pair and turn an endless MIDI CC encoder. Use the encoder's relative two's-complement mode (clockwise 1, counter-clockwise 127; accelerated signed values are supported, 0 and 64 are ignored). Each pair has its own CC assignment; turning clockwise rotates right and counter-clockwise rotates left, wrapping across all 32 cells. STEPS rotates values only; GATE rotates gate states only. Learning does not move the pattern. Multiple ticks are accumulated before the message-thread update, and mappings work with the editor closed while the host forwards MIDI. Right-click either outlined pair to clear it. Absolute CC mappings for other controls are unchanged. Encoders using other relative formats need to be configured to 1/127 mode.
+
 #### Shared interface controls
 
 - GUI Zoom: choose a percentage or resize the window. Only **Set as Default** changes the global `Settings/ZoomDefault.txt` preference. Host state restores each instance’s zoom independently of effect presets.
@@ -339,9 +353,11 @@ Click the MIDI socket beside Random, left-click an outlined parameter, then move
 
 SPACE shows a calculated acoustic response in the header, not a measured impulse response. SPRING is red. ECHO PROFILE selects the regeneration character; SMEAR softens the wet repeats. HEADS remains a three-option radio group.
 
+All effects other than TAPESTOP have a separate local BLEND (top) / GAIN (bottom) panel immediately to the left of the master MIX/OUT panel. GAIN is the former OUTPUT parameter, with its original parameter ID, range and processing unchanged. ROUTING is not an effect.
+
 #### Contextual header displays
 
-All thirteen audio modules have a read-only header. TAPE, VHS, WEAR and NOISE show parameter amounts, not signal meters. MOTION shows nominal wow/flutter shape and drift/flux depth; DIGITAL shows an illustrative reference sine and quantised sampling/hold settings, not input audio. TONE shows the calculated linear wet EQ response (excluding saturation, output, stereo width and blend). TAPESTOP shows actual transition travel and sequencer gate state. ECHO, SPACE and PLAYBACK show parameter-derived schematics, not measured impulse responses or captured waveforms. VINYL and DYNAMICS use existing DSP telemetry. ROUTING remains a non-audio ordering panel.
+All thirteen audio modules have a read-only header. TAPE, VHS, WEAR and NOISE show three seconds of measured module input/output peaks plus a third trace: TAPE shows peak absolute input/output difference (including gain, blend, timing and tone changes; not a distortion-only measurement); VHS and WEAR show the actual internal dropout-depth component before local blend; NOISE shows the generated noise contribution after gain, blend and module fade. The latest detail peak is displayed in dBFS or percent. Capture is limited to the visible active module; displays clear on bypass, module changes and host inactivity. MOTION shows nominal wow/flutter shape and drift/flux depth; DIGITAL shows an illustrative reference sine and quantised sampling/hold settings, not input audio. TONE shows the calculated linear wet EQ response (excluding saturation, output, stereo width and blend). TAPESTOP shows actual transition travel and sequencer gate state. ECHO, SPACE and PLAYBACK show parameter-derived schematics, not measured impulse responses or captured waveforms. VINYL and DYNAMICS use existing DSP telemetry. ROUTING remains a non-audio ordering panel.
 
 The TARGETS depth dials use the product theme-bar accent independently of the sequencer HUE/SAT/LUM controls.
 
@@ -359,7 +375,7 @@ The portable binary is written to `dist\Simulant.vst3`. If the build fails, send
 
 ## Testing
 
-- Build and check that the host identifies the plugin as Simulant v0.29.6, separately from the other suite plugins.
+- Build and check that the host identifies the plugin as Simulant v0.30.8, separately from the other suite plugins.
 - Load the default patch: with all modules off, OUT at 0 dB and the sequencer/gate inactive, the mono/stereo signal should pass unchanged. Test Power and MIX/OUT.
 - Select all fourteen module panels, switch several independent LEDs on/off, and verify the states survive preset save/load and host automation. Check identical functional help over each selector and its LED. TAPE, VINYL, VHS, MOTION, WEAR, NOISE, DIGITAL, TONE, DYNAMICS, SPACE, ECHO, PLAYBACK and TAPESTOP implement audio processing; ROUTING edits the signal chain.
 - With global MIX at 100%, test TAPESTOP STOP/START, retriggers, signed pitch speed, independent filter/volume, point addition/removal/curvature, local blend, character controls, Mute At, Full Speed Mute, host sync and 64-step Play pattern. Verify the nine Transport modulation targets, MIDI Learn, preset roundtrip and normal shutdown.

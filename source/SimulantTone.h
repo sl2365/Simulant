@@ -17,7 +17,7 @@ inline constexpr std::array<media::Parameter, count> parameters {{
     { "tone_presence", "PRESENCE", "Tone Presence", "Boost or cut the upper-mid presence band.", -12, 12, 0.1f, 0, "dB" },
     { "tone_drive", "DRIVE", "Tone Speaker Drive", "Apply soft speaker-style saturation.", 0, 100, 1, 0, "%" },
     { "tone_width", "WIDTH", "Tone Stereo Width", "Adjust the stereo side level.", 0, 200, 1, 100, "%" },
-    { "tone_output", "OUTPUT", "Tone Output", "Trim the locally processed signal.", -18, 18, 0.1f, 0, "dB" },
+    { "tone_output", "GAIN", "Tone Gain", "Trim the locally processed signal.", -18, 18, 0.1f, 0, "dB" },
     { "tone_blend", "BLEND", "Tone Blend", "Mix the local dry and processed signal.", 0, 100, 1, 100, "%" },
     { "tone_profile", "PROFILE", "Tone Profile", "Select an independent media or speaker frequency response.", 0, 5, 1, 0, "" },
     { "tone_tilt", "TILT", "Tone Tilt", "Tilt the spectrum around 1 kHz from dark to bright; zero is neutral.", -12, 12, .1f, 0, "dB" }

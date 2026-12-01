@@ -17,7 +17,7 @@ inline constexpr std::array<media::Parameter, count> parameters {{
     { "noise_attack", "ATTACK", "Noise Follow Attack", "Time for noise to follow increasing input level.", 1, 250, 1, 20, "ms" },
     { "noise_release", "RELEASE", "Noise Follow Release", "Time for noise to follow decreasing input level.", 5, 1000, 1, 150, "ms" },
     { "noise_width", "WIDTH", "Noise Noise Width", "Adjust stereo width of noise without changing input stereo width.", 0, 200, 1, 100, "%" },
-    { "noise_output", "OUTPUT", "Noise Output", "Trim the locally processed signal before blend.", -18, 18, 0.1f, 0, "dB" },
+    { "noise_output", "GAIN", "Noise Gain", "Trim the locally processed signal before blend.", -18, 18, 0.1f, 0, "dB" },
     { "noise_blend", "BLEND", "Noise Blend", "Blend incoming audio with the locally processed signal.", 0, 100, 1, 100, "%" },
     { "noise_profile", "PROFILE", "Noise Profile", "Choose the spectral and electrical character of the generated noise.", 0, 5, 1, 0, "" },
     { "noise_interference", "INTERF", "Noise Interference", "Add a modulated electronic whine with irregular-sounding mains-related pulsing.", 0, 100, 1, 0, "%" }
@@ -66,7 +66,7 @@ public:
         smooth.target[output] = media::gain(c[output]);
         if (immediate) { smooth.current = smooth.target; shape = shapeTarget; }
     }
-    void process(float& left, float& right, bool stereoInput) noexcept
+    void process(float& left, float& right, bool stereoInput, float* noisePeak = nullptr) noexcept
     {
         smooth.tick(); const auto& c = smooth.current;
         for (std::size_t i = 0; i < shape.size(); ++i)
@@ -116,6 +116,8 @@ public:
             const float mid = .5f * (nL + nR), side = .5f * (nL - nR) * c[width];
             nL = mid + side; nR = mid - side;
         }
+        if (noisePeak != nullptr)
+            *noisePeak = std::max(std::abs(nL), std::abs(nR)) * c[output] * c[blend];
         left = media::mix(dryL, (dryL + nL) * c[output], c[blend]);
         right = stereoInput ? media::mix(dryR, (dryR + nR) * c[output], c[blend]) : left;
     }

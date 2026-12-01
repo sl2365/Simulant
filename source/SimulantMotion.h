@@ -18,7 +18,7 @@ inline constexpr std::array<media::Parameter, count> parameters {{
     { "motion_shape", "SHAPE", "Motion Shape", "Morph cyclic motion from sine to triangle.", 0, 100, 1, 0, "%" },
     { "motion_chorus", "CHORUS", "Motion Chorus", "Blend a second modulated playback head for chorus.", 0, 100, 1, 0, "%" },
     { "motion_chorusRate", "C RATE", "Motion Chorus Rate", "Rate of the second playback head modulation.", 0.1f, 5, 0.1f, 0.8f, "Hz" },
-    { "motion_output", "OUTPUT", "Motion Output", "Trim the locally processed signal before blend.", -18, 18, 0.1f, 0, "dB" },
+    { "motion_output", "GAIN", "Motion Gain", "Trim the locally processed signal before blend.", -18, 18, 0.1f, 0, "dB" },
     { "motion_blend", "BLEND", "Motion Blend", "Blend incoming audio with the locally processed signal.", 0, 100, 1, 100, "%" },
     { "motion_profile", "PROFILE", "Motion Profile", "Select the mechanical playback motion characteristics.", 0, 5, 1, 0, "" },
     { "motion_scrapeFlutter", "SCR FLUT", "Motion Scrape Flutter", "Add fast mechanical pitch vibration from tape or head contact.", 0, 100, 1, 0, "%" }

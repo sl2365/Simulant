@@ -235,8 +235,8 @@ private:
         std::array<juce::ToggleButton, 3> options;
     };
     std::array<ParameterRadioGroup, 3> vhsRadioGroups;
-    ParameterRadioGroup vinylRpmRadioGroup, echoHeadsRadioGroup;
-    juce::ToggleButton echoSyncButton, playbackSyncButton;
+    ParameterRadioGroup vinylRpmRadioGroup, echoHeadsRadioGroup, playbackDirectionGroup;
+    juce::ToggleButton echoSyncButton, playbackSyncButton, playbackCaptureButton, playbackRetrigButton;
     void updateContextualTimingControls();
     void updateParameterRadioGroups();
     std::array<Dial*, simulantfx::motion::count> motionDials {};
@@ -278,11 +278,17 @@ private:
     void paintPlaybackHeader(juce::Graphics&) const;
     void paintMediaHeader(juce::Graphics&) const;
     simulantfx::dynamics::display::Snapshot dynamicsDisplay;
+    simulantfx::mediaDisplay::Snapshot mediaDisplay;
+    int mediaCaptureSlot = -1;
+    std::uint64_t lastMediaPublication = 0;
+    juce::uint32 lastMediaUpdateMs = 0;
+    void paintSignalHeader(juce::Graphics&) const;
     bool dynamicsCaptureRequested = false;
     std::uint64_t lastDynamicsPublication = 0;
     juce::uint32 lastDynamicsUpdateMs = 0;
     void selectModule(std::size_t index);
     void updateModuleVisibility();
+    void layoutMasterControls();
     juce::ToggleButton bypassButton;
     std::unique_ptr<juce::ParameterAttachment> bypassAttachment;
     juce::ToggleButton mixLockButton;

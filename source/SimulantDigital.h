@@ -17,7 +17,7 @@ inline constexpr std::array<media::Parameter, count> parameters {{
     { "digital_glitch", "GLITCH", "Digital Glitch", "Introduce intermittent repeated held samples.", 0, 100, 1, 0, "%" },
     { "digital_tone", "TONE", "Digital Reconstruction Tone", "Low-pass filter the reconstructed signal.", 500, 20000, 10, 20000, "Hz" },
     { "digital_spread", "SPREAD", "Digital Clock Spread", "Decouple stereo sampling clocks.", 0, 100, 1, 0, "%" },
-    { "digital_output", "OUTPUT", "Digital Output", "Trim the locally processed signal.", -18, 18, 0.1f, 0, "dB" },
+    { "digital_output", "GAIN", "Digital Gain", "Trim the locally processed signal.", -18, 18, 0.1f, 0, "dB" },
     { "digital_blend", "BLEND", "Digital Blend", "Mix the local dry and processed signal.", 0, 100, 1, 100, "%" },
     { "digital_profile", "PROFILE", "Digital Profile", "Select creative converter clock, filtering and reconstruction characteristics.", 0, 5, 1, 0, "" },
     { "digital_compand", "COMPAND", "Digital Companding", "Redistribute quantisation steps toward quiet signals; most audible at low bit depths.", 0, 100, 1, 0, "%" }

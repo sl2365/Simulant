@@ -17,7 +17,7 @@ inline constexpr std::array<media::Parameter,count> parameters {{
     {"space_spring","SPRING","Space Spring","Blend resonant, dispersive spring-like reflections with the main reverb.",0,100,1,0,"%"},
     {"space_grain","GRAIN","Space Grain","Degrade the wet tail from clean to coarse, low-rate quantisation.",0,100,1,0,"%"},
     {"space_width","WIDTH","Space Width","Adjust reverberation stereo separation.",0,200,1,100,"%"},
-    {"space_output","OUTPUT","Space Output","Trim the locally processed signal.",-18,18,0.1f,0,"dB"},
+    {"space_output","GAIN", "Space Gain","Trim the locally processed signal.",-18,18,0.1f,0,"dB"},
     {"space_blend","BLEND","Space Blend","Mix the dry signal and reverberation.",0,100,1,70,"%"},
     {"space_profile","PROFILE","Space Profile","Choose a reflection and decay character.",0,5,1,0,""},
     {"space_early","EARLY","Space Early Reflections","Blend short stereo reflections with the reverberant tail.",0,100,1,0,"%"}

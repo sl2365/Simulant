@@ -17,7 +17,7 @@ inline constexpr std::array<media::Parameter,count> parameters {{
     {"echo_highcut","HI CUT","Echo High Cut","Limit the bandwidth of playback heads.",200,20000,10,16000,"Hz"},
     {"echo_cross","CROSS","Echo Cross Feedback","Cross the stereo feedback paths for alternating repeats.",0,100,1,0,"%"},
     {"echo_width","WIDTH","Echo Width","Adjust echo stereo separation.",0,200,1,100,"%"},
-    {"echo_output","OUTPUT","Echo Output","Trim the locally processed signal.",-18,18,0.1f,0,"dB"},
+    {"echo_output","GAIN", "Echo Gain","Trim the locally processed signal.",-18,18,0.1f,0,"dB"},
     {"echo_blend","BLEND","Echo Blend","Mix the input and echo signal.",0,100,1,70,"%"},
     {"echo_profile","PROFILE","Echo Profile","Choose a playback-head and regeneration character.",0,5,1,0,""},
     {"echo_smear","SMEAR","Echo Smear","Blur each repeat from clear playback to soft, smeared echoes.",0,100,1,0,"%"},

@@ -96,7 +96,7 @@ inline constexpr std::array<TargetInfo, 19 + simulantfx::tape::count + simulantf
     { simulantfx::tape::parameters[simulantfx::tape::recordEq].id, "Tape Record EQ" },
     { simulantfx::tape::parameters[simulantfx::tape::playbackEq].id, "Tape Playback EQ" },
     { simulantfx::tape::parameters[simulantfx::tape::noiseReduction].id, "Tape Noise Reduction" },
-    { simulantfx::tape::parameters[simulantfx::tape::output].id, "Tape Output" },
+    { simulantfx::tape::parameters[simulantfx::tape::output].id, "Tape Gain" },
     { simulantfx::tape::parameters[simulantfx::tape::blend].id, "Tape Blend" },
     { simulantfx::vinyl::parameters[simulantfx::vinyl::rpm].id, "Vinyl RPM" },
     { simulantfx::vinyl::parameters[simulantfx::vinyl::drive].id, "Vinyl Drive" },
@@ -110,7 +110,7 @@ inline constexpr std::array<TargetInfo, 19 + simulantfx::tape::count + simulantf
     { simulantfx::vinyl::parameters[simulantfx::vinyl::wear].id, "Vinyl Wear" },
     { simulantfx::vinyl::parameters[simulantfx::vinyl::skip].id, "Vinyl Skip" },
     { simulantfx::vinyl::parameters[simulantfx::vinyl::width].id, "Vinyl Width" },
-    { simulantfx::vinyl::parameters[simulantfx::vinyl::output].id, "Vinyl Output" },
+    { simulantfx::vinyl::parameters[simulantfx::vinyl::output].id, "Vinyl Gain" },
     { simulantfx::vinyl::parameters[simulantfx::vinyl::blend].id, "Vinyl Blend" },
     { simulantfx::vhs::parameters[simulantfx::vhs::mode].id, "VHS Mode" },
     { simulantfx::vhs::parameters[simulantfx::vhs::speed].id, "VHS Speed" },
@@ -124,7 +124,7 @@ inline constexpr std::array<TargetInfo, 19 + simulantfx::tape::count + simulantf
     { simulantfx::vhs::parameters[simulantfx::vhs::compression].id, "VHS Compression" },
     { simulantfx::vhs::parameters[simulantfx::vhs::field].id, "VHS Field Rate" },
     { simulantfx::vhs::parameters[simulantfx::vhs::width].id, "VHS Width" },
-    { simulantfx::vhs::parameters[simulantfx::vhs::output].id, "VHS Output" },
+    { simulantfx::vhs::parameters[simulantfx::vhs::output].id, "VHS Gain" },
     { simulantfx::vhs::parameters[simulantfx::vhs::blend].id, "VHS Blend" },
     { simulantfx::motion::parameters[simulantfx::motion::wow].id, "Motion Wow" },
     { simulantfx::motion::parameters[simulantfx::motion::wowRate].id, "Motion Wow Rate" },
@@ -138,7 +138,7 @@ inline constexpr std::array<TargetInfo, 19 + simulantfx::tape::count + simulantf
     { simulantfx::motion::parameters[simulantfx::motion::shape].id, "Motion Shape" },
     { simulantfx::motion::parameters[simulantfx::motion::chorus].id, "Motion Chorus" },
     { simulantfx::motion::parameters[simulantfx::motion::chorusRate].id, "Motion Chorus Rate" },
-    { simulantfx::motion::parameters[simulantfx::motion::output].id, "Motion Output" },
+    { simulantfx::motion::parameters[simulantfx::motion::output].id, "Motion Gain" },
     { simulantfx::motion::parameters[simulantfx::motion::blend].id, "Motion Blend" },
     { simulantfx::wear::parameters[simulantfx::wear::rate].id, "Wear Dropout Rate" },
     { simulantfx::wear::parameters[simulantfx::wear::depth].id, "Wear Dropout Depth" },
@@ -152,7 +152,7 @@ inline constexpr std::array<TargetInfo, 19 + simulantfx::tape::count + simulantf
     { simulantfx::wear::parameters[simulantfx::wear::flake].id, "Wear Flake" },
     { simulantfx::wear::parameters[simulantfx::wear::spread].id, "Wear Spread" },
     { simulantfx::wear::parameters[simulantfx::wear::tone].id, "Wear Defect Tone" },
-    { simulantfx::wear::parameters[simulantfx::wear::output].id, "Wear Output" },
+    { simulantfx::wear::parameters[simulantfx::wear::output].id, "Wear Gain" },
     { simulantfx::wear::parameters[simulantfx::wear::blend].id, "Wear Blend" },
     { simulantfx::noise::parameters[simulantfx::noise::hiss].id, "Noise Hiss" },
     { simulantfx::noise::parameters[simulantfx::noise::hum].id, "Noise Hum" },
@@ -166,7 +166,7 @@ inline constexpr std::array<TargetInfo, 19 + simulantfx::tape::count + simulantf
     { simulantfx::noise::parameters[simulantfx::noise::attack].id, "Noise Follow Attack" },
     { simulantfx::noise::parameters[simulantfx::noise::release].id, "Noise Follow Release" },
     { simulantfx::noise::parameters[simulantfx::noise::width].id, "Noise Noise Width" },
-    { simulantfx::noise::parameters[simulantfx::noise::output].id, "Noise Output" },
+    { simulantfx::noise::parameters[simulantfx::noise::output].id, "Noise Gain" },
     { simulantfx::noise::parameters[simulantfx::noise::blend].id, "Noise Blend" },
     { simulantfx::digital::parameters[simulantfx::digital::bits].id, "Digital Bit Depth" },
     { simulantfx::digital::parameters[simulantfx::digital::rate].id, "Digital Sample Rate" },
@@ -180,7 +180,7 @@ inline constexpr std::array<TargetInfo, 19 + simulantfx::tape::count + simulantf
     { simulantfx::digital::parameters[simulantfx::digital::glitch].id, "Digital Glitch" },
     { simulantfx::digital::parameters[simulantfx::digital::tone].id, "Digital Reconstruction Tone" },
     { simulantfx::digital::parameters[simulantfx::digital::spread].id, "Digital Clock Spread" },
-    { simulantfx::digital::parameters[simulantfx::digital::output].id, "Digital Output" },
+    { simulantfx::digital::parameters[simulantfx::digital::output].id, "Digital Gain" },
     { simulantfx::digital::parameters[simulantfx::digital::blend].id, "Digital Blend" },
     { simulantfx::tone::parameters[simulantfx::tone::lowcut].id, "Tone Low Cut" },
     { simulantfx::tone::parameters[simulantfx::tone::highcut].id, "Tone High Cut" },
@@ -194,7 +194,7 @@ inline constexpr std::array<TargetInfo, 19 + simulantfx::tape::count + simulantf
     { simulantfx::tone::parameters[simulantfx::tone::presence].id, "Tone Presence" },
     { simulantfx::tone::parameters[simulantfx::tone::drive].id, "Tone Speaker Drive" },
     { simulantfx::tone::parameters[simulantfx::tone::width].id, "Tone Stereo Width" },
-    { simulantfx::tone::parameters[simulantfx::tone::output].id, "Tone Output" },
+    { simulantfx::tone::parameters[simulantfx::tone::output].id, "Tone Gain" },
     { simulantfx::tone::parameters[simulantfx::tone::blend].id, "Tone Blend" },
     { simulantfx::dynamics::parameters[simulantfx::dynamics::threshold].id, "Dynamics Threshold" },
     { simulantfx::dynamics::parameters[simulantfx::dynamics::ratio].id, "Dynamics Ratio" },
@@ -208,7 +208,7 @@ inline constexpr std::array<TargetInfo, 19 + simulantfx::tape::count + simulantf
     { simulantfx::dynamics::parameters[simulantfx::dynamics::warmth].id, "Dynamics Warmth" },
     { simulantfx::dynamics::parameters[simulantfx::dynamics::ceiling].id, "Dynamics Ceiling" },
     { simulantfx::dynamics::parameters[simulantfx::dynamics::makeup].id, "Dynamics Makeup Gain" },
-    { simulantfx::dynamics::parameters[simulantfx::dynamics::output].id, "Dynamics Output" },
+    { simulantfx::dynamics::parameters[simulantfx::dynamics::output].id, "Dynamics Gain" },
     { simulantfx::dynamics::parameters[simulantfx::dynamics::blend].id, "Dynamics Blend" },
     { simulantfx::creative::parameters[simulantfx::creative::mode].id, "Playback Mode" },
     { simulantfx::creative::parameters[simulantfx::creative::speed].id, "Playback Speed" },
@@ -216,7 +216,7 @@ inline constexpr std::array<TargetInfo, 19 + simulantfx::tape::count + simulantf
     { simulantfx::creative::parameters[simulantfx::creative::position].id, "Playback Position" },
     { simulantfx::creative::parameters[simulantfx::creative::grain].id, "Playback Grain" },
     { simulantfx::creative::parameters[simulantfx::creative::fade].id, "Playback Fade" },
-    { simulantfx::creative::parameters[simulantfx::creative::output].id, "Playback Output" },
+    { simulantfx::creative::parameters[simulantfx::creative::output].id, "Playback Gain" },
     { simulantfx::creative::parameters[simulantfx::creative::blend].id, "Playback Blend" },
     { simulantfx::space::parameters[simulantfx::space::predelay].id, "Space Predelay" },
     { simulantfx::space::parameters[simulantfx::space::size].id, "Space Size" },
@@ -230,7 +230,7 @@ inline constexpr std::array<TargetInfo, 19 + simulantfx::tape::count + simulantf
     { simulantfx::space::parameters[simulantfx::space::spring].id, "Space Spring" },
     { simulantfx::space::parameters[simulantfx::space::grain].id, "Space Grain" },
     { simulantfx::space::parameters[simulantfx::space::width].id, "Space Width" },
-    { simulantfx::space::parameters[simulantfx::space::output].id, "Space Output" },
+    { simulantfx::space::parameters[simulantfx::space::output].id, "Space Gain" },
     { simulantfx::space::parameters[simulantfx::space::blend].id, "Space Blend" },
     { simulantfx::echo::parameters[simulantfx::echo::time].id, "Echo Time" },
     { simulantfx::echo::parameters[simulantfx::echo::heads].id, "Echo Heads" },
@@ -244,7 +244,7 @@ inline constexpr std::array<TargetInfo, 19 + simulantfx::tape::count + simulantf
     { simulantfx::echo::parameters[simulantfx::echo::highcut].id, "Echo High Cut" },
     { simulantfx::echo::parameters[simulantfx::echo::cross].id, "Echo Cross Feedback" },
     { simulantfx::echo::parameters[simulantfx::echo::width].id, "Echo Width" },
-    { simulantfx::echo::parameters[simulantfx::echo::output].id, "Echo Output" },
+    { simulantfx::echo::parameters[simulantfx::echo::output].id, "Echo Gain" },
     { simulantfx::echo::parameters[simulantfx::echo::blend].id, "Echo Blend" },
     { simulantfx::tape::parameters[simulantfx::tape::machine].id, "Tape Machine" },
     { simulantfx::tape::parameters[simulantfx::tape::calibration].id, "Tape Calibration" },
@@ -273,7 +273,11 @@ inline constexpr std::array<TargetInfo, 19 + simulantfx::tape::count + simulantf
     { simulantfx::creative::parameters[simulantfx::creative::pitch].id, "Playback Pitch" },
     { simulantfx::echo::parameters[simulantfx::echo::sync].id, "Echo Sync" },
     { simulantfx::echo::parameters[simulantfx::echo::division].id, "Echo Division" },
-    { "transport_pitchAmount", "Transport Pitch Amount" }
+    { "transport_pitchAmount", "Transport Pitch Amount" },
+    { simulantfx::creative::parameters[simulantfx::creative::quantise].id, "Playback Quantise" },
+    { simulantfx::creative::parameters[simulantfx::creative::direction].id, "Playback Direction" },
+    { simulantfx::creative::parameters[simulantfx::creative::scatter].id, "Playback Scatter" },
+    { simulantfx::creative::parameters[simulantfx::creative::spread].id, "Playback Spread" }
 }};
 
 inline constexpr int tapeFirstTargetChoice = 19;
@@ -381,14 +385,16 @@ inline constexpr int creativeAdvancedFirstTargetChoice = echoTargetChoice(simula
 inline constexpr int creativeTargetChoice(std::size_t i) noexcept
 {
     return i < simulantfx::creative::timing ? creativeFirstTargetChoice + static_cast<int>(i)
-        : creativeAdvancedFirstTargetChoice + static_cast<int>(i - simulantfx::creative::timing);
+        : i < simulantfx::creative::quantise ? creativeAdvancedFirstTargetChoice + static_cast<int>(i - simulantfx::creative::timing)
+        : 209 + static_cast<int>(i - simulantfx::creative::quantise);
 }
 static_assert(creativeAdvancedFirstTargetChoice == 203);
 static_assert(creativeTargetChoice(simulantfx::creative::pitch) == 205);
 static_assert(echoTargetChoice(simulantfx::echo::sync) == 206);
 static_assert(echoTargetChoice(simulantfx::echo::division) == 207);
 inline constexpr int transportPitchAmountTargetChoice = 208;
-static_assert(transportPitchAmountTargetChoice == static_cast<int>(targets.size()));
+static_assert(creativeTargetChoice(simulantfx::creative::quantise) == 209);
+static_assert(creativeTargetChoice(simulantfx::creative::spread) == static_cast<int>(targets.size()));
 inline constexpr int transportTargetChoice(int index) noexcept
 {
     return index < 8 ? 11 + index : transportPitchAmountTargetChoice;
