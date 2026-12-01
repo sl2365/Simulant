@@ -232,11 +232,12 @@ private:
     struct ParameterRadioGroup
     {
         ParameterDragLabel heading;
-        std::array<juce::ToggleButton, 3> options;
+        std::array<dca::compactRadio::LedLabelToggle, 3> options;
     };
     std::array<ParameterRadioGroup, 3> vhsRadioGroups;
     ParameterRadioGroup vinylRpmRadioGroup, echoHeadsRadioGroup, playbackDirectionGroup;
-    juce::ToggleButton echoSyncButton, playbackSyncButton, playbackCaptureButton, playbackRetrigButton;
+    dca::compactRadio::LedLabelToggle echoSyncButton, playbackSyncButton;
+    juce::ToggleButton playbackCaptureButton, playbackRetrigButton;
     void updateContextualTimingControls();
     void updateParameterRadioGroups();
     std::array<Dial*, simulantfx::motion::count> motionDials {};
@@ -312,6 +313,8 @@ private:
     std::unique_ptr<FolderTreeItem> presetFolderRoot;
     std::unique_ptr<juce::FileChooser> presetFileChooser;
     std::unique_ptr<juce::AlertWindow> presetFolderNameWindow;
+    std::unique_ptr<juce::AlertWindow> presetOverwriteWindow;
+    std::unique_ptr<juce::AlertWindow> presetDeleteWindow;
     juce::Array<juce::File> visiblePresetFiles;
     juce::File selectedPresetFolder;
     juce::File currentPresetFile;
@@ -351,6 +354,7 @@ private:
     void loadPresetFile(const juce::File&);
     void loadPresetAtBrowserCell(int row, int column);
     void showPresetContextMenu(const juce::File&, juce::Point<int>);
+    void confirmDeletePreset(const juce::File&);
     void showPresetFolderContextMenu(const juce::File&, bool,
                                      juce::Point<int>);
     void copyPreset(const juce::File&);
@@ -364,6 +368,8 @@ private:
     void loadFavouritePresets();
     void saveFavouritePresets() const;
     void saveCurrentPreset();
+    void requestPresetSave(const juce::File&, bool saveAs);
+    void writePresetFile(const juce::File&, bool saveAs, bool overwriteConfirmed);
     void showPresetSaveAs();
     int getNumRows() override;
     void paintListBoxItem(int, juce::Graphics&, int, int, bool) override;

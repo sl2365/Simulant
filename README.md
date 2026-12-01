@@ -41,7 +41,7 @@ TAPESTOP contains the redesigned TapeStopper engine and PLAYBACK contains the in
 - **THEME:** 0% artwork, 50% charcoal, 100% continuous dark silver-grey panel gradient, with continuous transitions. The gradient spans both panels without restarting and the colour bar uses a matching silver accent. The main colour bar fades from transparent at 0% to fully opaque at 50%, then fades back to fully transparent at 100%.
 - **Power:** enable or bypass processing.
 - **Parameter resets:** middle-click an applicable knob or slider to restore its factory Init value; left-double-click restores the current saved preset value (Init if unavailable). This includes sequencer target depths and colour knobs. THEME is a GUI-only control and both gestures restore its 50% default.
-- **Preset browser:** browse folders, favourites, save, copy/paste, and step through presets.
+- **Preset browser:** browse folders, favourites, save, copy/paste, and step through presets. SAVE and SAVE AS ask for confirmation before replacing an existing preset. Choose Overwrite to replace it or Cancel (Escape) to leave it unchanged. New preset files save without confirmation. Right-click a preset in the list (including Favourites) and choose Delete to move it to the Recycle Bin after confirmation. Cancel or Escape leaves the preset unchanged. Deleting the loaded preset keeps the current sound but clears its file association.
 - **Randomise:** currently randomises a safe non-positive output trim without changing module power, the sequencer or MIX.
 - **SEQ:** show or hide the sequencer without changing its zoom or settings.
 
@@ -112,7 +112,7 @@ Select VHS and enable its amber LED. For independent auditioning, disable all ot
 | MODE | Linear or Hi-Fi audio character; changes bandwidth, saturation, compression and stereo separation. |
 | SPEED | SP, LP or EP recording speed; changes bandwidth and instability susceptibility, not pitch or duration. |
 | DRIVE | Recording/playback saturation. |
-| BANDWIDTH | Amount of available playback high-frequency bandwidth. Lower values darken the recording. |
+| BAND | Amount of available playback high-frequency bandwidth. Lower values darken the recording. |
 | TRACKING | Field-synchronous level instability and tracking noise. |
 | SWITCH | Head-switching buzz and discontinuities, stronger in Hi-Fi mode. |
 | JITTER | Variable short playback delay and stereo time-base instability. |
@@ -124,7 +124,7 @@ Select VHS and enable its amber LED. For independent auditioning, disable all ot
 | GAIN | Local processed output trim, ±18 dB. |
 | BLEND | Local dry/wet balance. |
 
-FORMAT and DECK have independent, more pronounced tonal and electronic signatures at ordinary settings; they do not require raised noise or damage controls. VHS/Home retains the original neutral profile. The format and deck profiles are original audio-domain approximations, not measured hardware or AFM carrier encoder/decoder models. All combinations are allowed for creative use; some do not represent real recording configurations (for example, Video8 with linear VHS audio). Format and deck do not automatically change MODE or SPEED. The SP/LP/EP settings are nominal character profiles, not video-format-specific tape speed conversions. The 50/59.94 Hz field clock drives repeated disturbances. JITTER uses a causal, modulated short delay without fixed lookahead. The module preallocates its delay history, resets its state on fresh enable and sleeps after the 20 ms module fade. Higher DRIVE, COMP, BANDWIDTH reduction, SWITCH, JITTER, HISS and DROPOUT settings extend the creative range. More detailed RF mistracking, oversampling and noise-reduction circuits remain expansion possibilities. Compare at matched loudness.
+FORMAT and DECK have independent, more pronounced tonal and electronic signatures at ordinary settings; they do not require raised noise or damage controls. VHS/Home retains the original neutral profile. The format and deck profiles are original audio-domain approximations, not measured hardware or AFM carrier encoder/decoder models. All combinations are allowed for creative use; some do not represent real recording configurations (for example, Video8 with linear VHS audio). Format and deck do not automatically change MODE or SPEED. The SP/LP/EP settings are nominal character profiles, not video-format-specific tape speed conversions. The 50/59.94 Hz field clock drives repeated disturbances. JITTER uses a causal, modulated short delay without fixed lookahead. The module preallocates its delay history, resets its state on fresh enable and sleeps after the 20 ms module fade. Higher DRIVE, COMP, BAND reduction, SWITCH, JITTER, HISS and DROPOUT settings extend the creative range. More detailed RF mistracking, oversampling and noise-reduction circuits remain expansion possibilities. Compare at matched loudness.
 
 ### MOTION, WEAR and NOISE
 
@@ -165,7 +165,7 @@ Enable each module independently. DIGITAL, TONE and DYNAMICS use sixteen full-si
 
 #### TONE
 
-All regular effect pages use nine evenly spaced columns from x=220 to x=908: seven main columns, local BLEND/GAIN and master MIX/OUT. Every N-column panel has width N × (694/9) − 6 px, including the master single-column panel (approximately 71.11 px). The horizontal pitch is approximately 77.11 px, the row pitch is 87 px and every panel gap is 6 px. JUCE control positions are rounded independently to the nearest pixel. TAPESTOP and ROUTING retain their bespoke control positions with the surround adjusted to meet the same master gap. VINYL groups columns 1–2 and 3–7; TONE groups columns 1, 2–5, 6 and 7.
+All regular effect pages use nine evenly spaced columns from x=220 to x=908: seven main columns, local BLEND/GAIN and master MIX/OUT. Every N-column panel has width N × (694/9) − 6 px, including the master single-column panel (approximately 71.11 px). The horizontal pitch is approximately 77.11 px, the row pitch is 87 px and every panel gap is 6 px. JUCE control positions are rounded independently to the nearest pixel. TAPESTOP and ROUTING retain their bespoke control positions with the surround adjusted to meet the same master gap. VINYL groups columns 1–2 and 3–7; TONE groups columns 1, 2–5, 6 and 7. TAPE groups columns 1–2, 3–4 and 5–7. VHS groups both rows of columns 1–3, with separate upper and lower panels across columns 4–7 (6 px vertical gap). BAND retains the full VHS Bandwidth name in its help. WEAR uses separate upper and lower panels across columns 1–6 and a full-height panel in column 7. DIGITAL groups columns 1–3 and 4–7. PLAYBACK separates the seven main upper and lower controls into two panels, with full-height BLEND/GAIN and MIX/OUT unchanged. SPACE DECAY uses the orange decay readout accent; EARLY uses lilac in both the dial and response graphic. VHS DROPOUT uses the red dropout-trace accent; DIGITAL HOLD uses the green reconstruction-trace accent. These rotary accents do not change sequencer heading colours.
 
 The TONE controls are arranged in four visual groups: PROFILE/TILT, four EQ columns, LO CUT/HI CUT, and DRIVE/WIDTH. All groups retain the common seven-column knob grid; BLEND/GAIN remains in its own panel.
 
@@ -217,7 +217,7 @@ When DYNAMICS is selected and enabled, the header shows three seconds of scrolli
 
 ### Playback — creative playback
 
-PLAYBACK uses the common seven-column effect grid. The top row contains MODE, GRAIN, LENGTH/DIVISION, SYNC, QUANTISE and the DIRECTION group (spanning the final two cells). The bottom row contains POSITION, SPEED, PITCH, FADE, SCATTER, SPREAD and stacked CAPTURE/RETRIG buttons. Local BLEND and GAIN remain in their separate panel.
+PLAYBACK uses the common seven-column effect grid. The top row contains MODE, GRAIN, LENGTH, SYNC, QUANTISE and the DIRECTION group (spanning the final two cells). The bottom row contains POSITION, SPEED, PITCH, FADE, SCATTER, SPREAD and stacked CAPTURE/RETRIG buttons. Local BLEND and GAIN remain in their separate panel.
 
 Select PLAYBACK and enable its independent amber LED. TAPESTOP does not need to be enabled; leave it off when auditioning PLAYBACK alone. The existing Play, UP/DOWN, Character and 64-step Play sequencer remain in TAPESTOP; PLAYBACK defaults off. The two engines run in series when both are active. Switching pages does not switch the effect off.
 
@@ -226,7 +226,7 @@ Select PLAYBACK and enable its independent amber LED. TAPESTOP does not need to 
 | MODE | Variable, Half, Quarter, Reverse, Scratch, Stretch, Freeze, Stutter or Loop. |
 | SPEED | Signed playback ratio for Variable, Scratch and Stretch (-200% to +200%). Half, Quarter and Reverse use fixed ratios. |
 | PITCH | Stretch-only pitch transposition, independently of SPEED, from −12 to +12 semitones. |
-| SYNC | Green LED: off uses LENGTH in milliseconds; on uses DIVISION (host tempo). The two saved settings share one visible knob. |
+| SYNC | Green LED: off uses LENGTH in milliseconds; on uses the saved DIVISION setting (host tempo). The two saved settings share one visible knob labelled LENGTH. |
 | LENGTH | Free captured window duration, or history range for Scratch/Stretch, 50–2000 ms. |
 | DIVISION | Synced capture duration: 1/16, 1/8T, 1/8, 1/4T, 1/8D, 1/4, 1/4D, 1/2 or 1/1. |
 | POSITION | Position within recent history for Scratch/Stretch or a captured window for Freeze/Stutter/Loop. |
@@ -341,7 +341,7 @@ MIDI Learn and existing assignments remain available when the plug-in’s own Po
 Click the MIDI socket beside Random, left-click an outlined parameter, then move a hardware MIDI CC control. The CC badge appears at the bottom centre of its outline. Right-click an outlined parameter to clear its assignment. Click the MIDI icon again to leave Learn mode. Mappings remain active with the editor closed and are saved independently of presets in `Simulant_Data/Settings/MidiLearn.ini`. The host must deliver MIDI CC messages to the plug-in.
 
 
-For the shared 32-step sequencer, enable SEQ and MIDI Learn, then click the outlined STEPS arrow pair or GATE arrow pair and turn an endless MIDI CC encoder. Use the encoder's relative two's-complement mode (clockwise 1, counter-clockwise 127; accelerated signed values are supported, 0 and 64 are ignored). Each pair has its own CC assignment; turning clockwise rotates right and counter-clockwise rotates left, wrapping across all 32 cells. STEPS rotates values only; GATE rotates gate states only. Learning does not move the pattern. Multiple ticks are accumulated before the message-thread update, and mappings work with the editor closed while the host forwards MIDI. Right-click either outlined pair to clear it. Absolute CC mappings for other controls are unchanged. Encoders using other relative formats need to be configured to 1/127 mode.
+For the shared 32-step sequencer, enable SEQ and MIDI Learn, then click the outlined STEPS arrow pair or GATE arrow pair and move a hardware control transmitting absolute MIDI CC values (0–127). Each pair has its own CC assignment. Every increase of one CC unit rotates right by one cell; every decrease of one rotates left by one cell. Larger changes rotate by the exact signed difference, wrapping across all 32 cells, even when intermediate messages arrive between updates. STEPS rotates values only; GATE rotates gate states only. Learning establishes the starting position without rotating the pattern; restored mappings use the first received value as their starting position. Mappings work with the editor closed while the host forwards MIDI. Right-click either outlined pair to clear it. Other MIDI controls remain unchanged. Relative encoder modes are not supported for these nudges; configure the controller or host to send absolute CC values.
 
 #### Shared interface controls
 
@@ -375,7 +375,7 @@ The portable binary is written to `dist\Simulant.vst3`. If the build fails, send
 
 ## Testing
 
-- Build and check that the host identifies the plugin as Simulant v0.30.8, separately from the other suite plugins.
+- Build and check that the host identifies the plugin as Simulant v1.30.18, separately from the other suite plugins.
 - Load the default patch: with all modules off, OUT at 0 dB and the sequencer/gate inactive, the mono/stereo signal should pass unchanged. Test Power and MIX/OUT.
 - Select all fourteen module panels, switch several independent LEDs on/off, and verify the states survive preset save/load and host automation. Check identical functional help over each selector and its LED. TAPE, VINYL, VHS, MOTION, WEAR, NOISE, DIGITAL, TONE, DYNAMICS, SPACE, ECHO, PLAYBACK and TAPESTOP implement audio processing; ROUTING edits the signal chain.
 - With global MIX at 100%, test TAPESTOP STOP/START, retriggers, signed pitch speed, independent filter/volume, point addition/removal/curvature, local blend, character controls, Mute At, Full Speed Mute, host sync and 64-step Play pattern. Verify the nine Transport modulation targets, MIDI Learn, preset roundtrip and normal shutdown.

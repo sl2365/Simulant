@@ -15,7 +15,9 @@ const juce::Colour knobValueColour(knobLabelColour.brighter(0.18f));
 const juce::Colour controlAccentColour(0xff65cbb9);
 const juce::Colour knobIndicatorColour(0xffd2b84f);
 const juce::Colour tempoSyncLedColour(0xff55c96b);
+const juce::Colour mediaDropoutColour(0xffd95757);
 const juce::Colour linkLedColour(0xffffad42);
+const juce::Colour spaceEarlyColour(0xffb89af5);
 const juce::Colour bipolarLedColour(0xffd96b72);
 const juce::Colour unipolarNegativeLedColour(0xff8f68cf);
 const juce::Colour powerLedColour(0xff82d16a);
@@ -1620,7 +1622,7 @@ public:
         gateModeButton.setColour(juce::ToggleButton::textColourId,
                                  knobLabelColour);
         gateModeButton.getProperties().set("sequencerLabelStyle", true);
-        // One relative MIDI assignment per arrow pair, not per direction.
+        // One absolute MIDI assignment per arrow pair, not per direction.
         nudgeLeft.getProperties().set("midiLearnId", "sequencerStepNudge");
         nudgeRight.getProperties().set("midiLearnId", "sequencerStepNudge");
         gateNudgeLeft.getProperties().set("midiLearnId", "sequencerGateNudge");
@@ -2545,11 +2547,11 @@ private:
     LookAndFeel patternMenuLookAndFeel { true };
     StepGrid grid;
     TargetList targets;
-    juce::ToggleButton hostSync;
-    juce::ToggleButton enabledButton;
-    juce::ToggleButton bipolarButton;
-    juce::ToggleButton animateButton;
-    juce::ToggleButton gateModeButton;
+    dca::compactRadio::LedLabelToggle hostSync;
+    dca::compactRadio::LedLabelToggle enabledButton;
+    dca::compactRadio::LedLabelToggle bipolarButton;
+    dca::compactRadio::LedLabelToggle animateButton;
+    dca::compactRadio::LedLabelToggle gateModeButton;
     juce::ToggleButton rangeLinkButton;
     juce::ToggleButton colourLockButton;
     juce::uint32 lastUserRefresh = 0;
@@ -2682,14 +2684,6 @@ void SimulantAudioProcessorEditor::ParameterDragLabel::paint(
     graphics.setColour(colour);
     const auto labelFont = getFont();
     graphics.setFont(labelFont);
-    if (parameterId == "vhs_bandwidth" && !caption.isEmpty())
-    {
-        // Keep the standard knob-heading font; centre the complete marker
-        // and caption in the wider label rather than shrinking the text.
-        graphics.drawText(juce::String(":: ") + caption, getLocalBounds(),
-                          getJustificationType(), false);
-        return;
-    }
     if (caption.isEmpty())
     {
         graphics.drawFittedText("::", getLocalBounds(),
@@ -2702,8 +2696,27 @@ void SimulantAudioProcessorEditor::ParameterDragLabel::paint(
         // Keep the drag marker immediately to the left of the caption,
         // moving both together when a radio heading is centred over its options.
         constexpr int baseInset = 4 + dca::compactRadio::headingInset;
-        const int captionInset = static_cast<int>(getProperties().getWithDefault(
+        int captionInset = static_cast<int>(getProperties().getWithDefault(
             "compactRadioCaptionInset", baseInset));
+        if (static_cast<bool>(getProperties().getWithDefault("compactRadioMarkerSpace", false)))
+        {
+            // Measure one font space, just as for the ordinary knob headings.
+            // Keep the complete marker inside its component, even at small zooms.
+            const float markerAdvance = juce::GlyphArrangement::getStringWidth(labelFont, "::");
+            const float gap = juce::GlyphArrangement::getStringWidth(labelFont, " ");
+            constexpr float markerPadding = 2.0f;
+            captionInset = juce::jmax(captionInset,
+                static_cast<int>(std::ceil(markerAdvance + gap + markerPadding)));
+            const int markerLeft = juce::roundToInt(
+                static_cast<float>(captionInset) - gap - markerAdvance - markerPadding);
+            const int markerWidth = juce::jmax(1,
+                juce::roundToInt(markerAdvance + markerPadding * 2.0f));
+            graphics.drawText("::", markerLeft, 0, markerWidth, getHeight(),
+                juce::Justification::centred, false);
+            graphics.drawFittedText(caption, getLocalBounds().withTrimmedLeft(captionInset),
+                juce::Justification::centredLeft, 1, 0.72f);
+            return;
+        }
         graphics.drawFittedText(caption, getLocalBounds().withTrimmedLeft(captionInset),
                                 juce::Justification::centredLeft, 1, 0.72f);
         graphics.drawFittedText("::", captionInset - baseInset, 0, baseInset - 1, getHeight(),
@@ -2790,7 +2803,15 @@ juce::Font SimulantAudioProcessorEditor::LookAndFeel::getComboBoxFont(
 juce::Label* SimulantAudioProcessorEditor::LookAndFeel::createSliderTextBox(juce::Slider& slider)
 {
     auto* label = juce::LookAndFeel_V4::createSliderTextBox(slider);
-    label->setFont(juce::Font(juce::FontOptions(12.5f)));
+    // Colour changes can recreate this label. Use the same explicit font
+    // on every full-size value, independent of colour or creation order.
+    const bool standard = static_cast<bool>(slider.getProperties().getWithDefault("standardValueFont", false));
+    label->setFont(juce::Font(juce::FontOptions(standard ? 15.0f : 12.5f)));
+    if (standard)
+    {
+        label->setBorderSize(juce::BorderSize<int>(0));
+        label->setMinimumHorizontalScale(1.0f);
+    }
     return label;
 }
 
@@ -3363,7 +3384,7 @@ public:
             editor.processor.armMidiLearn(id);
             const auto* parameter = editor.processor.parameters.getParameter(id);
             if (id == "sequencerStepNudge" || id == "sequencerGateNudge")
-                editor.information.setText("MIDI LEARN | Turn a relative 1/127 encoder for "
+                editor.information.setText("MIDI LEARN | Turn an absolute MIDI CC knob for "
                     + juce::String(id == "sequencerStepNudge" ? "STEPS" : "GATE") + " nudge.",
                     juce::dontSendNotification);
             else
@@ -3661,7 +3682,8 @@ SimulantAudioProcessorEditor::SimulantAudioProcessorEditor(SimulantAudioProcesso
         if (std::find(vhsRadioControls.begin(), vhsRadioControls.end(), i) != vhsRadioControls.end())
             continue;
         const auto& info = simulantfx::vhs::parameters[i];
-        auto* dial = addDial(info.id, info.label, info.help);
+        auto* dial = addDial(info.id,
+            i == simulantfx::vhs::bandwidth ? "BAND" : info.label, info.help);
         vhsDials[i] = dial;
         vhsPanel.addAndMakeVisible(dial->slider);
         vhsPanel.addAndMakeVisible(dial->label);
@@ -3683,6 +3705,9 @@ SimulantAudioProcessorEditor::SimulantAudioProcessorEditor(SimulantAudioProcesso
         if (info.minimum < 0.0f && info.maximum > 0.0f)
             dial->slider.setCentreDetent(0.0, (info.maximum - info.minimum) * 0.015);
     }
+    // Match the actual VHS dropout-depth trace, independently of target heading colour.
+    vhsDials[simulantfx::vhs::dropout]->slider.setColour(
+        juce::Slider::rotarySliderFillColourId, mediaDropoutColour);
     // Share the approved Dusk radio renderer and real parameter bindings.
     // Choice values need not start at zero (ECHO HEADS runs from 1 to 3).
     const auto configureRadioGroup = [this](ParameterRadioGroup& group, const auto& info,
@@ -3723,12 +3748,19 @@ SimulantAudioProcessorEditor::SimulantAudioProcessorEditor(SimulantAudioProcesso
         }
     };
     for (std::size_t i = 0; i < vhsRadioGroups.size(); ++i)
+    {
         configureRadioGroup(vhsRadioGroups[i], simulantfx::vhs::parameters[vhsRadioControls[i]],
                             vhsPanel, 1300 + static_cast<int>(i));
+        vhsRadioGroups[i].heading.getProperties().set("compactRadioMarkerSpace", true);
+    }
     configureRadioGroup(vinylRpmRadioGroup, simulantfx::vinyl::parameters[simulantfx::vinyl::rpm],
                         vinylPanel, 1303);
     configureRadioGroup(echoHeadsRadioGroup, simulantfx::echo::parameters[simulantfx::echo::heads],
                         modulePanels[simulantfx::modules::index(simulantfx::modules::Id::echo)], 1304);
+    echoHeadsRadioGroup.heading.getProperties().set("compactRadioMarkerSpace", true);
+    echoHeadsRadioGroup.options[0].setColour(juce::ToggleButton::textColourId, juce::Colour(0xff65cbb9));
+    echoHeadsRadioGroup.options[1].setColour(juce::ToggleButton::textColourId, tempoSyncLedColour);
+    echoHeadsRadioGroup.options[2].setColour(juce::ToggleButton::textColourId, juce::Colour(0xff9b79d1));
     configureRadioGroup(playbackDirectionGroup, simulantfx::creative::parameters[simulantfx::creative::direction],
                         modulePanels[simulantfx::modules::index(simulantfx::modules::Id::playback)], 1305);
     const auto configureSync = [this](juce::ToggleButton& button, const auto& info, juce::Component& panel)
@@ -3859,6 +3891,14 @@ SimulantAudioProcessorEditor::SimulantAudioProcessorEditor(SimulantAudioProcesso
         if (info.minimum < 0.0f && info.maximum > 0.0f)
             dial->slider.setCentreDetent(0.0, (info.maximum - info.minimum) * 0.015);
     }
+    // HOLD and RATE both shape the green sample-and-hold trace in the DIGITAL header,
+    // while ERROR matches the red error indicator.
+    digitalDials[simulantfx::digital::hold]->slider.setColour(
+        juce::Slider::rotarySliderFillColourId, tempoSyncLedColour);
+    digitalDials[simulantfx::digital::rate]->slider.setColour(
+        juce::Slider::rotarySliderFillColourId, tempoSyncLedColour);
+    digitalDials[simulantfx::digital::error]->slider.setColour(
+        juce::Slider::rotarySliderFillColourId, mediaDropoutColour);
     auto& tonePanel = modulePanels[simulantfx::modules::index(simulantfx::modules::Id::tone)];
     for (std::size_t i = 0; i < toneDials.size(); ++i)
     {
@@ -3938,13 +3978,23 @@ SimulantAudioProcessorEditor::SimulantAudioProcessorEditor(SimulantAudioProcesso
         if (info.minimum < 0.0f && info.maximum > 0.0f)
             dial->slider.setCentreDetent(0.0, (info.maximum - info.minimum) * 0.015);
     }
+    // SPACE rotary accents match the acoustic response legend.
+    spaceDials[simulantfx::space::predelay]->slider.setColour(
+        juce::Slider::rotarySliderFillColourId, juce::Colour(0xff9aa2ad));
+    spaceDials[simulantfx::space::early]->slider.setColour(
+        juce::Slider::rotarySliderFillColourId, spaceEarlyColour);
+    spaceDials[simulantfx::space::decay]->slider.setColour(
+        juce::Slider::rotarySliderFillColourId, linkLedColour);
+    spaceDials[simulantfx::space::spring]->slider.setColour(
+        juce::Slider::rotarySliderFillColourId, mediaDropoutColour);
     auto& echoPanel = modulePanels[simulantfx::modules::index(simulantfx::modules::Id::echo)];
     for (std::size_t i = 0; i < echoDials.size(); ++i)
     {
         if (i == simulantfx::echo::heads || i == simulantfx::echo::sync)
             continue;
         const auto& info = simulantfx::echo::parameters[i];
-        auto* dial = addDial(info.id, info.label, info.help);
+        auto* dial = addDial(info.id,
+            i == simulantfx::echo::feedback ? "FDBK" : info.label, info.help);
         echoDials[i] = dial;
         echoPanel.addAndMakeVisible(dial->slider);
         echoPanel.addAndMakeVisible(dial->label);
@@ -3966,6 +4016,16 @@ SimulantAudioProcessorEditor::SimulantAudioProcessorEditor(SimulantAudioProcesso
         if (info.minimum < 0.0f && info.maximum > 0.0f)
             dial->slider.setCentreDetent(0.0, (info.maximum - info.minimum) * 0.015);
     }
+    // Match ECHO control accents to the display: TIME orange, FDBK red.
+    echoDials[simulantfx::echo::time]->slider.setColour(
+        juce::Slider::rotarySliderFillColourId, linkLedColour);
+    echoDials[simulantfx::echo::division]->slider.setColour(
+        juce::Slider::rotarySliderFillColourId, linkLedColour);
+    echoDials[simulantfx::echo::feedback]->slider.setColour(
+        juce::Slider::rotarySliderFillColourId, mediaDropoutColour);
+    // Match DYNAMICS CEILING to the red limiter line in the display.
+    dynamicsDials[simulantfx::dynamics::ceiling]->slider.setColour(
+        juce::Slider::rotarySliderFillColourId, mediaDropoutColour);
     transportPanel = std::make_unique<SimulantTransportPanel>(processor.transport, lookAndFeel, [this](const juce::String& id) { return processor.getSavedParameterValue(id); });
     modulePanels[simulantfx::modules::index(simulantfx::modules::Id::transport)].addAndMakeVisible(*transportPanel);
     auto& creativePanel = modulePanels[simulantfx::modules::index(simulantfx::modules::Id::playback)];
@@ -3983,7 +4043,10 @@ SimulantAudioProcessorEditor::SimulantAudioProcessorEditor(SimulantAudioProcesso
     {
         if (i == simulantfx::creative::timing || i == simulantfx::creative::direction) continue;
         const auto& info = simulantfx::creative::parameters[i];
-        auto* dial = addDial(info.id, info.label, info.help);
+        // Both timing modes keep the same visible LENGTH heading; the
+        // actual parameter ID, full tooltip and saved value remain distinct.
+        auto* dial = addDial(info.id,
+            i == simulantfx::creative::division ? "LENGTH" : info.label, info.help);
         creativeDials[i] = dial;
         creativePanel.addAndMakeVisible(dial->slider);
         creativePanel.addAndMakeVisible(dial->label);
@@ -4005,6 +4068,15 @@ SimulantAudioProcessorEditor::SimulantAudioProcessorEditor(SimulantAudioProcesso
         if (info.minimum < 0.0f && info.maximum > 0.0f)
             dial->slider.setCentreDetent(0.0, (info.maximum - info.minimum) * 0.015);
     }
+    // PLAYBACK colours follow the zone, playhead and crossfade diagram.
+    creativeDials[simulantfx::creative::length]->slider.setColour(
+        juce::Slider::rotarySliderFillColourId, linkLedColour);
+    creativeDials[simulantfx::creative::division]->slider.setColour(
+        juce::Slider::rotarySliderFillColourId, linkLedColour);
+    creativeDials[simulantfx::creative::speed]->slider.setColour(
+        juce::Slider::rotarySliderFillColourId, tempoSyncLedColour);
+    creativeDials[simulantfx::creative::fade]->slider.setColour(
+        juce::Slider::rotarySliderFillColourId, mediaDropoutColour);
     updateContextualTimingControls();
     auto& routingPanel = modulePanels[simulantfx::modules::index(simulantfx::modules::Id::routing)];
     const auto configureRouteButton = [&routingPanel](juce::ToggleButton& button)
@@ -4310,6 +4382,18 @@ SimulantAudioProcessorEditor::~SimulantAudioProcessorEditor()
     processor.requestMediaDisplay(-1);
     juce::PopupMenu::dismissAllActiveMenus();
     presetFileChooser.reset();
+    if (presetOverwriteWindow != nullptr)
+    {
+        presetOverwriteWindow->exitModalState(0);
+        presetOverwriteWindow->setLookAndFeel(nullptr);
+        presetOverwriteWindow.reset();
+    }
+    if (presetDeleteWindow != nullptr)
+    {
+        presetDeleteWindow->exitModalState(0);
+        presetDeleteWindow->setLookAndFeel(nullptr);
+        presetDeleteWindow.reset();
+    }
     processor.cancelMidiLearn();
     midiLearnOverlay.reset();
     transportPanel.reset();
@@ -4326,6 +4410,7 @@ SimulantAudioProcessorEditor::~SimulantAudioProcessorEditor()
     sequencerPanel.reset();
     logoDrawable.reset();
     backgroundImage = juce::Image();
+    for (auto& dial : dials) dial->slider.setLookAndFeel(nullptr);
     setLookAndFeel(nullptr);
 }
 
@@ -4417,6 +4502,8 @@ SimulantAudioProcessorEditor::Dial* SimulantAudioProcessorEditor::addDial(
     dial->help = description;
     dial->parameterId = attachToParameter ? juce::String(id)
                                           : juce::String();
+    dial->slider.getProperties().set("standardValueFont", true);
+    dial->slider.setLookAndFeel(&lookAndFeel);
     dial->slider.setSliderStyle(
         juce::Slider::RotaryHorizontalVerticalDrag);
     dial->slider.setTextBoxStyle(
@@ -4632,7 +4719,7 @@ void SimulantAudioProcessorEditor::setPresetBrowserOpen(bool shouldOpen)
             selectedPresetFolder = root;
         rebuildPresetFolderTree();
         information.setText(
-            "PRESET BROWSER | Choose a folder, then click a preset to load it.\nSAVE overwrites the current preset; SAVE AS creates a new preset or copy.",
+            "PRESET BROWSER | Choose a folder, then click a preset to load it.\nSAVE confirms before overwriting; SAVE AS creates a new preset or copy.",
             juce::dontSendNotification);
     }
     updatePresetBrowserVisibility();
@@ -5008,7 +5095,7 @@ void SimulantAudioProcessorEditor::copyPreset(const juce::File& file)
     copiedPresetFile = file;
     information.setText(
         "PRESET COPIED: " + file.getFileNameWithoutExtension()
-            + "\nRight-click a real preset folder or preset list and choose Paste preset here.",
+            + "\nRight-click a real preset folder and choose Paste preset here, or right-click the preset list and choose Paste.",
         juce::dontSendNotification);
 }
 
@@ -5057,14 +5144,16 @@ void SimulantAudioProcessorEditor::showPresetContextMenu(
     juce::PopupMenu menu;
     menu.setLookAndFeel(&lookAndFeel);
     if (file.existsAsFile())
-    {
-        menu.addItem(1, "Copy preset");
-        menu.addSeparator();
-    }
-    menu.addItem(2, "Paste preset here",
+        menu.addItem(1, "Copy");
+    menu.addItem(2, "Paste",
                  copiedPresetFile.existsAsFile()
                     && ! favouritesViewSelected
                     && selectedPresetFolder.isDirectory());
+    if (file.existsAsFile() && file.hasFileExtension(presetFileExtension))
+    {
+        menu.addSeparator();
+        menu.addItem(3, "Delete");
+    }
     const auto safeThis = juce::Component::SafePointer<
         SimulantAudioProcessorEditor>(this);
     const auto destinationFolder = selectedPresetFolder;
@@ -5080,8 +5169,82 @@ void SimulantAudioProcessorEditor::showPresetContextMenu(
                     editor->copyPreset(file);
                 else if (result == 2)
                     editor->pastePresetIntoFolder(destinationFolder);
+                else if (result == 3)
+                    editor->confirmDeletePreset(file);
             }
         });
+}
+
+void SimulantAudioProcessorEditor::confirmDeletePreset(const juce::File& file)
+{
+    const auto root = SimulantAudioProcessor::getPresetsDirectory();
+    if (closingEditor || presetDeleteWindow != nullptr
+        || presetOverwriteWindow != nullptr
+        || ! file.existsAsFile() || ! file.hasFileExtension(presetFileExtension)
+        || ! file.isAChildOf(root))
+        return;
+
+    presetDeleteWindow = std::make_unique<juce::AlertWindow>(
+        "Delete Preset?",
+        "Are you sure you want to delete the preset '" + file.getFileNameWithoutExtension()
+            + "'?\n\nThe preset will be moved to the system Recycle Bin or Trash.",
+        juce::AlertWindow::WarningIcon, this);
+    presetDeleteWindow->setLookAndFeel(&lookAndFeel);
+    presetDeleteWindow->addButton("Cancel", 0,
+        juce::KeyPress(juce::KeyPress::escapeKey, 0, 0));
+    presetDeleteWindow->addButton("Delete", 1);
+
+    const auto safeThis = juce::Component::SafePointer<
+        SimulantAudioProcessorEditor>(this);
+    presetDeleteWindow->enterModalState(
+        true,
+        juce::ModalCallbackFunction::create(
+            [safeThis, file](int result)
+            {
+                auto* editor = safeThis.getComponent();
+                if (editor == nullptr || editor->closingEditor
+                    || editor->presetDeleteWindow == nullptr)
+                    return;
+
+                editor->presetDeleteWindow->setLookAndFeel(nullptr);
+                editor->presetDeleteWindow.reset();
+                if (result != 1)
+                    return;
+
+                const auto rootDirectory = SimulantAudioProcessor::getPresetsDirectory();
+                if (! file.existsAsFile() || ! file.hasFileExtension(presetFileExtension)
+                    || ! file.isAChildOf(rootDirectory) || ! file.moveToTrash())
+                {
+                    juce::AlertWindow::showMessageBoxAsync(
+                        juce::AlertWindow::WarningIcon,
+                        "Preset Deletion Failed",
+                        "The preset could not be moved to the system Recycle Bin or Trash.",
+                        "OK", editor);
+                    return;
+                }
+
+                const auto relativePath = file.getRelativePathFrom(rootDirectory)
+                    .replaceCharacter('\\', '/');
+                const int favouriteIndex = editor->favouritePresetPaths.indexOf(relativePath, true);
+                if (favouriteIndex >= 0)
+                {
+                    editor->favouritePresetPaths.remove(favouriteIndex);
+                    editor->saveFavouritePresets();
+                }
+                if (editor->copiedPresetFile == file)
+                    editor->copiedPresetFile = juce::File();
+                if (editor->processor.getCurrentPresetFile() == file)
+                    editor->processor.parameters.state.removeProperty("currentPresetPath", nullptr);
+                if (editor->currentPresetFile == file)
+                    editor->currentPresetFile = juce::File();
+
+                editor->refreshPresetList();
+                editor->information.setText(
+                    "PRESET DELETED: " + file.getFileNameWithoutExtension()
+                        + "\nThe preset has been moved to the system Recycle Bin or Trash.",
+                    juce::dontSendNotification);
+            }),
+        false);
 }
 
 void SimulantAudioProcessorEditor::showCreatePresetFolderDialog(
@@ -5610,7 +5773,62 @@ void SimulantAudioProcessorEditor::saveCurrentPreset()
         return;
     }
 
-    const auto result = processor.savePresetToFile(currentPresetFile);
+    requestPresetSave(currentPresetFile, false);
+}
+
+void SimulantAudioProcessorEditor::requestPresetSave(const juce::File& file, bool saveAs)
+{
+    if (closingEditor || presetOverwriteWindow != nullptr
+        || presetDeleteWindow != nullptr)
+        return;
+
+    if (! file.existsAsFile())
+    {
+        writePresetFile(file, saveAs, false);
+        return;
+    }
+
+    presetOverwriteWindow = std::make_unique<juce::AlertWindow>(
+        "Overwrite Preset?",
+        "Are you sure you want to overwrite the preset '" + file.getFileNameWithoutExtension()
+            + "'?\n\nThe existing preset will be replaced with the current settings.",
+        juce::AlertWindow::WarningIcon, this);
+    presetOverwriteWindow->setLookAndFeel(&lookAndFeel);
+    presetOverwriteWindow->addButton("Cancel", 0,
+        juce::KeyPress(juce::KeyPress::escapeKey, 0, 0));
+    presetOverwriteWindow->addButton("Overwrite", 1);
+
+    const auto safeThis = juce::Component::SafePointer<
+        SimulantAudioProcessorEditor>(this);
+    presetOverwriteWindow->enterModalState(
+        true,
+        juce::ModalCallbackFunction::create(
+            [safeThis, file, saveAs](int result)
+            {
+                auto* editor = safeThis.getComponent();
+                if (editor == nullptr || editor->closingEditor
+                    || editor->presetOverwriteWindow == nullptr)
+                    return;
+
+                editor->presetOverwriteWindow->setLookAndFeel(nullptr);
+                editor->presetOverwriteWindow.reset();
+                if (result == 1)
+                    editor->writePresetFile(file, saveAs, true);
+            }),
+        false);
+}
+
+void SimulantAudioProcessorEditor::writePresetFile(const juce::File& file, bool saveAs,
+                                          bool overwriteConfirmed)
+{
+    // Recheck the destination before writing, in case a new file appeared.
+    if (! overwriteConfirmed && file.existsAsFile())
+    {
+        requestPresetSave(file, saveAs);
+        return;
+    }
+
+    const auto result = processor.savePresetToFile(file);
     if (result.failed())
     {
         information.setText("PRESET SAVE FAILED | " + result.getErrorMessage(),
@@ -5618,11 +5836,23 @@ void SimulantAudioProcessorEditor::saveCurrentPreset()
         return;
     }
 
-    refreshPresetList();
+    if (saveAs)
+    {
+        currentPresetFile = file;
+        selectedPresetFolder = file.getParentDirectory();
+        rebuildPresetFolderTree();
+    }
+    else
+    {
+        refreshPresetList();
+    }
     updatePresetNavigationDisplay();
     information.setText(
-        "PRESET SAVED: " + currentPresetFile.getFileNameWithoutExtension()
-            + "\nThe current preset file has been overwritten with the latest settings.",
+        juce::String(saveAs ? "PRESET SAVED AS: " : "PRESET SAVED: ")
+            + file.getFileNameWithoutExtension()
+            + (overwriteConfirmed
+                ? "\nThe preset file has been overwritten with the latest settings."
+                : "\nThe preset has been saved."),
         juce::dontSendNotification);
 }
 
@@ -5648,8 +5878,7 @@ void SimulantAudioProcessorEditor::showPresetSaveAs()
         SimulantAudioProcessorEditor>(this);
     presetFileChooser->launchAsync(
         juce::FileBrowserComponent::saveMode
-            | juce::FileBrowserComponent::canSelectFiles
-            | juce::FileBrowserComponent::warnAboutOverwriting,
+            | juce::FileBrowserComponent::canSelectFiles,
         [safeThis](const juce::FileChooser& chooser)
         {
             auto* editor = safeThis.getComponent();
@@ -5674,23 +5903,7 @@ void SimulantAudioProcessorEditor::showPresetSaveAs()
                 return;
             }
 
-            const auto result = editor->processor.savePresetToFile(file);
-            if (result.failed())
-            {
-                editor->information.setText(
-                    "PRESET SAVE FAILED | " + result.getErrorMessage(),
-                    juce::dontSendNotification);
-                return;
-            }
-
-            editor->currentPresetFile = file;
-            editor->selectedPresetFolder = parentDirectory;
-            editor->rebuildPresetFolderTree();
-            editor->updatePresetNavigationDisplay();
-            editor->information.setText(
-                "PRESET SAVED AS: " + file.getFileNameWithoutExtension()
-                    + "\nThe Save button now overwrites this file; use Save As... to save another copy.",
-                juce::dontSendNotification);
+            editor->requestPresetSave(file, true);
         });
 }
 
@@ -5871,7 +6084,7 @@ void SimulantAudioProcessorEditor::paintSpaceHeader(juce::Graphics& g) const
     const float grainPct = media::mix(grainVal != nullptr ? grainVal->load() : 0.0f, 100.0f, responseProfile.grain);
 
     const auto preColour = juce::Colour(0xff9aa2ad);
-    const auto earlyColour = juce::Colour(0xffffad42);
+    const auto earlyColour = spaceEarlyColour;
     const auto tailColour = juce::Colour(0xff55c96b);
     const auto springColour = juce::Colour(0xffd95757);
     const auto separatorColour = juce::Colour(0xff41464e);
@@ -5974,7 +6187,7 @@ void SimulantAudioProcessorEditor::paintSpaceHeader(juce::Graphics& g) const
     g.setColour(juce::Colour(0xffc7ced7));
     g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
     g.drawText("DECAY", 571, 6, 50, 13, juce::Justification::centred);
-    g.setColour(juce::Colour(0xffffad42));
+    g.setColour(linkLedColour);
     g.setFont(juce::FontOptions(16.0f, juce::Font::bold));
     g.drawText(juce::String(decaySeconds, 1), 574, 18, 44, 14, juce::Justification::centred);
     g.setColour(juce::Colour(0xff8d949e));
@@ -6007,7 +6220,7 @@ void SimulantAudioProcessorEditor::paintEchoHeader(juce::Graphics& g) const
         ? juce::String(e::divisionNames[static_cast<std::size_t>(juce::jlimit(0, 8, juce::roundToInt(value(e::parameters[e::division]))))])
         : juce::String(juce::roundToInt(baseMs)) + " ms";
 
-    const auto head1 = juce::Colour(0xffffad42);
+    const auto head1 = juce::Colour(0xff65cbb9);
     const auto head2 = juce::Colour(0xff55c96b);
     const auto head3 = juce::Colour(0xff9b79d1);
     const auto separatorColour = juce::Colour(0xff41464e);
@@ -6087,7 +6300,7 @@ void SimulantAudioProcessorEditor::paintEchoHeader(juce::Graphics& g) const
     g.drawText(sync ? "DIV" : "TIME", 571, 6, 50, 13, juce::Justification::centred);
     g.setColour(juce::Colour(0xffffad42));
     g.setFont(juce::FontOptions(sync ? 12.5f : 13.0f, juce::Font::bold));
-    g.drawText(timeText, 572, 19, 48, 12, juce::Justification::centred);
+    g.drawText(timeText, 570, 19, 52, 12, juce::Justification::centred);
     g.setColour(juce::Colour(0xff8d949e));
     g.setFont(juce::FontOptions(9.0f, juce::Font::bold));
     g.drawText(sync ? "SYNC" : "FREE", 574, 33, 44, 8, juce::Justification::centred);
@@ -6233,7 +6446,7 @@ void SimulantAudioProcessorEditor::paintSignalHeader(juce::Graphics& g) const
     const bool noise = id==Id::noise;
     const char* detail = dropout ? "DROP" : noise ? "NOISE" : "CHANGE";
     const std::array<juce::Colour,3> colours {{juce::Colour(0xff9aa2ad),tempoSyncLedColour,
-        dropout ? juce::Colour(0xffd95757) : linkLedColour}};
+        dropout ? mediaDropoutColour : linkLedColour}};
     const std::array<const char*,3> labels {{"IN","OUT",detail}};
     g.setColour(juce::Colour(0xff171b20));
     g.fillRoundedRectangle(310.0f,5.0f,314.0f,43.0f,5.0f);
@@ -6507,6 +6720,67 @@ void SimulantAudioProcessorEditor::paint(juce::Graphics& g)
             {
                 group(0, 2); group(2, 5);
             }
+            else if (selectedModule == simulantfx::modules::index(simulantfx::modules::Id::tape))
+            {
+                group(0, 2); group(2, 2); group(4, 3);
+            }
+            else if (selectedModule == simulantfx::modules::index(simulantfx::modules::Id::vhs))
+            {
+                group(0, 3);
+                // Keep both rows on the shared grid; divide only their surround.
+                constexpr float halfHeight = (170.0f - effectGrid::gap) * 0.5f;
+                drawControlPanel(effectGrid::panelX(3), 62.0f,
+                    effectGrid::panelWidth(4), halfHeight);
+                drawControlPanel(effectGrid::panelX(3), 62.0f + halfHeight + effectGrid::gap,
+                    effectGrid::panelWidth(4), halfHeight);
+            }
+            else if (selectedModule == simulantfx::modules::index(simulantfx::modules::Id::wear))
+            {
+                // Split the first six columns into upper/lower panels, keeping
+                // column seven full-height and all control positions unchanged.
+                constexpr float halfHeight = (170.0f - effectGrid::gap) * 0.5f;
+                drawControlPanel(effectGrid::panelX(0), 62.0f,
+                    effectGrid::panelWidth(6), halfHeight);
+                drawControlPanel(effectGrid::panelX(0), 62.0f + halfHeight + effectGrid::gap,
+                    effectGrid::panelWidth(6), halfHeight);
+                group(6, 1);
+            }
+            else if (selectedModule == simulantfx::modules::index(simulantfx::modules::Id::noise))
+            {
+                group(0, 1); group(1, 4); group(5, 2);
+            }
+            else if (selectedModule == simulantfx::modules::index(simulantfx::modules::Id::space))
+            {
+                group(0, 5); group(5, 1); group(6, 1);
+            }
+            else if (selectedModule == simulantfx::modules::index(simulantfx::modules::Id::digital))
+            {
+                group(0, 3); group(3, 4);
+            }
+            else if (selectedModule == simulantfx::modules::index(simulantfx::modules::Id::motion))
+            {
+                group(0, 2);
+                for (int column = 2; column < effectGrid::mainColumns; ++column)
+                    group(column, 1);
+            }
+            else if (selectedModule == simulantfx::modules::index(simulantfx::modules::Id::dynamics)
+                     || selectedModule == simulantfx::modules::index(simulantfx::modules::Id::playback))
+            {
+                constexpr float halfHeight = (170.0f - effectGrid::gap) * 0.5f;
+                drawControlPanel(effectGrid::panelX(0), 62.0f,
+                    effectGrid::panelWidth(7), halfHeight);
+                drawControlPanel(effectGrid::panelX(0), 62.0f + halfHeight + effectGrid::gap,
+                    effectGrid::panelWidth(7), halfHeight);
+            }
+            else if (selectedModule == simulantfx::modules::index(simulantfx::modules::Id::echo))
+            {
+                group(0, 2);
+                constexpr float halfHeight = (170.0f - effectGrid::gap) * 0.5f;
+                drawControlPanel(effectGrid::panelX(2), 62.0f,
+                    effectGrid::panelWidth(5), halfHeight);
+                drawControlPanel(effectGrid::panelX(2), 62.0f + halfHeight + effectGrid::gap,
+                    effectGrid::panelWidth(5), halfHeight);
+            }
             else
                 group(0, effectGrid::mainColumns);
             group(7, 1); // BLEND / GAIN
@@ -6631,10 +6905,10 @@ void SimulantAudioProcessorEditor::resized()
     routingReset.setBounds(361, 115, 98, 26);
     namespace tapeModel = simulantfx::tape;
     constexpr std::array<std::size_t, tapeModel::count - 2> tapeOrder {{
-        tapeModel::machine, tapeModel::formula, tapeModel::speed, tapeModel::calibration,
-        tapeModel::drive, tapeModel::bias, tapeModel::hysteresis, tapeModel::recordEq,
-        tapeModel::bump, tapeModel::gap, tapeModel::azimuth, tapeModel::crosstalk,
-        tapeModel::playbackEq, tapeModel::noiseReduction
+        tapeModel::machine, tapeModel::formula, tapeModel::recordEq, tapeModel::calibration,
+        tapeModel::azimuth, tapeModel::bias, tapeModel::hysteresis,
+        tapeModel::speed, tapeModel::bump, tapeModel::playbackEq, tapeModel::drive,
+        tapeModel::gap, tapeModel::crosstalk, tapeModel::noiseReduction
     }};
     for (std::size_t i = 0; i < tapeOrder.size(); ++i)
         placeDial(tapeDials[tapeOrder[i]], effectGrid::knobX(static_cast<int>(i % 7)),
@@ -6655,19 +6929,16 @@ void SimulantAudioProcessorEditor::resized()
     placeDial(vinylDials[vinylModel::output], effectGrid::knobX(7), 87);
     namespace vhsModel = simulantfx::vhs;
     constexpr std::array<std::size_t, vhsModel::count - 2> vhsOrder {{
-        vhsModel::mode, vhsModel::speed, vhsModel::field, vhsModel::format,
-        vhsModel::deck, vhsModel::drive, vhsModel::bandwidth, vhsModel::compression,
-        vhsModel::tracking, vhsModel::switching, vhsModel::jitter, vhsModel::hiss,
-        vhsModel::dropout, vhsModel::width
+        vhsModel::mode, vhsModel::speed, vhsModel::field, vhsModel::compression,
+        vhsModel::drive, vhsModel::bandwidth, vhsModel::width,
+        vhsModel::format, vhsModel::deck, vhsModel::tracking, vhsModel::switching,
+        vhsModel::jitter, vhsModel::hiss, vhsModel::dropout
     }};
     for (std::size_t i = 0; i < vhsOrder.size(); ++i)
         placeDial(vhsDials[vhsOrder[i]], effectGrid::knobX(static_cast<int>(i % 7)),
                   static_cast<int>(i / 7) * 87);
     placeDial(vhsDials[vhsModel::blend], effectGrid::knobX(7), 0);
     placeDial(vhsDials[vhsModel::output], effectGrid::knobX(7), 87);
-    // Use the spare horizontal space between the adjacent headings only.
-    if (auto* bandwidthDial = vhsDials[vhsModel::bandwidth])
-        bandwidthDial->label.setBounds(effectGrid::knobX(6) - 9, 0, 79, 13);
     const auto placeRadioGroup = [](ParameterRadioGroup& group, int x, int options, bool centreHeading)
     {
         group.heading.setBounds(x - 4, 0, 74, dca::compactRadio::headingHeight);
@@ -6734,8 +7005,8 @@ void SimulantAudioProcessorEditor::resized()
         option.setTopLeftPosition(option.getX(), option.getY()+87);
     namespace motionModel = simulantfx::motion;
     constexpr std::array<std::size_t, motionModel::count - 2> motionOrder {{
-        motionModel::profile, motionModel::wow, motionModel::flutter, motionModel::drift,
-        motionModel::flux, motionModel::chorus, motionModel::scrapeFlutter, motionModel::shape,
+        motionModel::profile, motionModel::scrapeFlutter, motionModel::wow, motionModel::flutter,
+        motionModel::drift, motionModel::flux, motionModel::chorus, motionModel::shape,
         motionModel::stereo, motionModel::wowRate, motionModel::flutterRate, motionModel::driftRate,
         motionModel::fluxRate, motionModel::chorusRate
     }};
@@ -6759,8 +7030,8 @@ void SimulantAudioProcessorEditor::resized()
     namespace noiseModel = simulantfx::noise;
     constexpr std::array<std::size_t, noiseModel::count - 2> noiseOrder {{
         noiseModel::profile, noiseModel::hiss, noiseModel::hum, noiseModel::frequency,
-        noiseModel::buzz, noiseModel::interference, noiseModel::staticAmount, noiseModel::crackle,
-        noiseModel::rumble, noiseModel::tone, noiseModel::follow, noiseModel::attack,
+        noiseModel::buzz, noiseModel::attack, noiseModel::tone, noiseModel::follow,
+        noiseModel::crackle, noiseModel::rumble, noiseModel::interference, noiseModel::staticAmount,
         noiseModel::release, noiseModel::width
     }};
     for (std::size_t i = 0; i < noiseOrder.size(); ++i)
@@ -6772,7 +7043,7 @@ void SimulantAudioProcessorEditor::resized()
     constexpr std::array<std::size_t, digitalModel::count - 2> digitalOrder {{
         digitalModel::profile, digitalModel::bits, digitalModel::rate, digitalModel::compand,
         digitalModel::dither, digitalModel::jitter, digitalModel::alias, digitalModel::hold,
-        digitalModel::drive, digitalModel::bias, digitalModel::error, digitalModel::glitch,
+        digitalModel::bias, digitalModel::error, digitalModel::glitch, digitalModel::drive,
         digitalModel::tone, digitalModel::spread
     }};
     for (std::size_t i = 0; i < digitalOrder.size(); ++i)
@@ -6802,15 +7073,26 @@ void SimulantAudioProcessorEditor::resized()
     for (std::size_t i = 0; i < playbackTop.size(); ++i)
         placeDial(creativeDials[playbackTop[i]], effectGrid::knobX(static_cast<int>(i)), 0);
     placeDial(creativeDials[playbackModel::division], playbackLengthX, 0);
-    // Centre the LED on the rotary drawing region, not the value text box.
+    for (std::size_t i = 0; i < playbackBottom.size(); ++i)
+        placeDial(creativeDials[playbackBottom[i]], effectGrid::knobX(static_cast<int>(i)), 87);
+    // Retain the original vertical centre from LENGTH, but align the visible
+    // SYNC span with the actual drawn FADE rotary centre (not its cell centre).
     if (auto* dial = creativeDials[playbackModel::length])
     {
         const auto rotary = dial->slider.getLookAndFeel().getSliderLayout(dial->slider).sliderBounds;
         const int centreY = dial->slider.getY() + juce::roundToInt(static_cast<float>(rotary.getY()+rotary.getHeight())*.5f);
-        playbackSyncButton.setBounds(effectGrid::knobX(3), centreY-7, 60, 14);
+        int syncX = effectGrid::knobX(3);
+        if (auto* fadeDial = creativeDials[playbackModel::fade])
+        {
+            const auto fadeRotary = fadeDial->slider.getLookAndFeel().getSliderLayout(fadeDial->slider).sliderBounds;
+            // Match LookAndFeel::drawRotarySlider's centre calculation exactly.
+            syncX = fadeDial->slider.getX() + juce::roundToInt(static_cast<float>(fadeRotary.getRight()) * 0.5f) - 30;
+        }
+        // A small leftward optical correction is required even when the
+        // layout rectangle is nominally centred (as seen in the host).
+        syncX = juce::jmin(syncX, effectGrid::knobX(3) - 2);
+        playbackSyncButton.setBounds(syncX, centreY-7, 60, 14);
     }
-    for (std::size_t i = 0; i < playbackBottom.size(); ++i)
-        placeDial(creativeDials[playbackBottom[i]], effectGrid::knobX(static_cast<int>(i)), 87);
     placeDial(creativeDials[playbackModel::quantise], effectGrid::knobX(4), 0);
     // Give the direction group the remaining two top-row grid cells.
     placeNewRadioGroup(playbackDirectionGroup, effectGrid::columnOffset(5), effectGrid::radioWidth(2));
@@ -6823,9 +7105,9 @@ void SimulantAudioProcessorEditor::resized()
     namespace dynamicsModel = simulantfx::dynamics;
     constexpr std::array<std::size_t, dynamicsModel::count - 2> dynamicsOrder {{
         dynamicsModel::profile, dynamicsModel::threshold, dynamicsModel::ratio, dynamicsModel::knee,
-        dynamicsModel::attack, dynamicsModel::release, dynamicsModel::adapt, dynamicsModel::detector,
+        dynamicsModel::attack, dynamicsModel::release, dynamicsModel::ceiling, dynamicsModel::detector,
         dynamicsModel::scfreq, dynamicsModel::link, dynamicsModel::punch, dynamicsModel::warmth,
-        dynamicsModel::ceiling, dynamicsModel::makeup
+        dynamicsModel::adapt, dynamicsModel::makeup
     }};
     for (std::size_t i = 0; i < dynamicsOrder.size(); ++i)
         placeDial(dynamicsDials[dynamicsOrder[i]], effectGrid::knobX(static_cast<int>(i % 7)),
@@ -6835,9 +7117,9 @@ void SimulantAudioProcessorEditor::resized()
     namespace spaceModel = simulantfx::space;
     constexpr std::array<std::size_t, spaceModel::count - 2> spaceOrder {{
         spaceModel::profile, spaceModel::predelay, spaceModel::size, spaceModel::decay,
-        spaceModel::early, spaceModel::modulation, spaceModel::diffusion, spaceModel::damp,
-        spaceModel::lowcut, spaceModel::highcut, spaceModel::spring, spaceModel::grain,
-        spaceModel::width, spaceModel::rate
+        spaceModel::modulation, spaceModel::lowcut, spaceModel::damp, spaceModel::diffusion,
+        spaceModel::early, spaceModel::spring, spaceModel::grain, spaceModel::rate,
+        spaceModel::highcut, spaceModel::width
     }};
     for (std::size_t i = 0; i < spaceOrder.size(); ++i)
         placeDial(spaceDials[spaceOrder[i]], effectGrid::knobX(static_cast<int>(i % 7)),
@@ -6845,18 +7127,16 @@ void SimulantAudioProcessorEditor::resized()
     placeDial(spaceDials[spaceModel::blend], effectGrid::knobX(7), 0);
     placeDial(spaceDials[spaceModel::output], effectGrid::knobX(7), 87);
     namespace echoModel = simulantfx::echo;
-    constexpr std::array<std::size_t, 14> echoOrder {{
+    constexpr std::array<std::size_t, 13> echoTopBottomOrder {{
         echoModel::profile, echoModel::time, echoModel::spacing, echoModel::feedback,
-        echoModel::smear, echoModel::drive, echoModel::wow,
-        echoModel::heads, echoModel::flutter, echoModel::age, echoModel::lowcut,
-        echoModel::highcut, echoModel::cross, echoModel::width
+        echoModel::smear, echoModel::wow, echoModel::flutter,
+        echoModel::drive, echoModel::age, echoModel::lowcut, echoModel::highcut,
+        echoModel::cross, echoModel::width
     }};
-    for (std::size_t i = 0; i < echoOrder.size(); ++i)
-    {
-        const int row = static_cast<int>(i / 7);
-        const int col = static_cast<int>(i % 7);
-        placeDial(echoDials[echoOrder[i]], effectGrid::knobX(col), row * 87);
-    }
+    for (std::size_t i = 0; i < 7; ++i)
+        placeDial(echoDials[echoTopBottomOrder[i]], effectGrid::knobX(static_cast<int>(i)), 0);
+    for (std::size_t i = 0; i < 6; ++i)
+        placeDial(echoDials[echoTopBottomOrder[7 + i]], effectGrid::knobX(static_cast<int>(i + 1)), 87);
     placeDial(echoDials[echoModel::blend], effectGrid::knobX(7), 0);
     placeDial(echoDials[echoModel::output], effectGrid::knobX(7), 87);
     placeDial(echoDials[echoModel::division], effectGrid::knobX(1), 0);

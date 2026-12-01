@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <cmath>
 
 // Dusk v1.29.1 compactFilterRadio rendering, specialised for radio groups.
 // Heading alignment is left rather than Dusk's centred ComboBox heading.
@@ -16,6 +17,46 @@ inline constexpr int rowHeight = 18;
 inline constexpr int rowPitch = 20;
 inline constexpr int headingInset = static_cast<int>(centreX - diameter * 0.5f);
 inline juce::Colour textColour() { return juce::Colour(0xff8d949e); }
+
+// The layout cell may include empty space for alignment, but only the visible
+// LED-to-text span is interactive. Keep that span independent of the glow.
+class LedLabelToggle final : public juce::ToggleButton
+{
+public:
+    LedLabelToggle() { setMouseCursor(juce::MouseCursor::PointingHandCursor); }
+
+    bool hitTest(int x, int y) override
+    {
+        if (!juce::ToggleButton::hitTest(x, y)) return false;
+        const bool compact = static_cast<bool>(getProperties().getWithDefault("compactRadioToggle", false));
+        const bool sequencer = static_cast<bool>(getProperties().getWithDefault("sequencerLabelStyle", false));
+        const juce::Font font(compact ? juce::FontOptions(optionFontSize, juce::Font::bold)
+            : sequencer ? juce::FontOptions(10.5f, juce::Font::bold) : juce::FontOptions(11.0f));
+        const float textWidth = juce::GlyphArrangement::getStringWidth(font, getButtonText());
+        const float fixedCentre = compact ? centreX : static_cast<float>(getProperties().getWithDefault("fixedLedCentreX", -1.0f));
+        const float left = fixedCentre >= 0.0f ? fixedCentre - diameter * 0.5f
+            : (static_cast<float>(getWidth()) - diameter - 5.0f - textWidth) * 0.5f;
+        const int textX = juce::roundToInt(left + diameter + 5.0f);
+        return x >= static_cast<int>(std::floor(left))
+            && x < static_cast<int>(std::ceil(static_cast<float>(textX) + textWidth));
+    }
+};
+
+// Match the separate TAPESTOP green SYNC renderer.
+class TransportSyncLabel final : public juce::TextButton
+{
+public:
+    using juce::TextButton::TextButton;
+    bool hitTest(int x, int y) override
+    {
+        if (!juce::TextButton::hitTest(x, y)) return false;
+        const juce::Font font(juce::FontOptions(10.5f, juce::Font::bold));
+        const int labelWidth = static_cast<int>(std::ceil(juce::GlyphArrangement::getStringWidth(font, getButtonText()))) + 1;
+        const float left = (static_cast<float>(getWidth()) - 8.0f - 6.0f - static_cast<float>(labelWidth)) * 0.5f;
+        const int textX = juce::roundToInt(left + 14.0f);
+        return x >= static_cast<int>(std::floor(left)) && x < textX + labelWidth - 1;
+    }
+};
 
 inline void configureHeading(juce::Label& label)
 {

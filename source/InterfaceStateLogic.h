@@ -12,15 +12,15 @@ constexpr int ccIndex(int cc, int count) noexcept
     return static_cast<int>((static_cast<std::int64_t>(cc) * (count - 1) + 63) / 127);
 }
 
-// Relative MIDI CC (two's complement, 1/127 for a single clockwise/
-// counter-clockwise tick). 0 and the ambiguous midpoint 64 are neutral.
-constexpr int relativeNudgeDelta(int cc) noexcept
+// One absolute CC position increment equals one cell. The signed difference
+// also preserves the exact net rotation when intermediate messages coalesce.
+constexpr int absoluteNudgeDelta(int previous, int current) noexcept
 {
-    return cc > 0 && cc < 64 ? cc : (cc > 64 && cc < 128 ? cc - 128 : 0);
+    return current - previous;
 }
 
 // A circular nudge uses the source cell before the rotation. Reduce the
-// signed displacement first so even large encoder movements are safe.
+// signed displacement first so even large position changes are safe.
 constexpr int nudgeSourceIndex(int index, int displacement, int count) noexcept
 {
     return count > 0 ? (index - displacement % count + count) % count : 0;

@@ -1,4 +1,5 @@
 #pragma once
+#include "CompactRadioStyle.h"
 #include "SimulantTransport.h"
 #include <memory>
 #include <functional>
@@ -92,7 +93,7 @@ private:
     juce::TextButton timingModeButton;
     juce::TextButton envelopeResetButton { "ENV RESET" };
     juce::TextButton sequencerViewButton { "SEQ" };
-    juce::TextButton sequencerSyncButton { "SYNC" };
+    dca::compactRadio::TransportSyncLabel sequencerSyncButton { "SYNC" };
     juce::TextButton sequencerResetButton { "RESET" };
     ResetSlider muteAtSlider;
     ResetSlider pitchAmountSlider;

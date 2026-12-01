@@ -1432,6 +1432,7 @@ SimulantTransportPanel::SimulantTransportPanel (SimulantTransport& p, juce::Look
         auto& dial = playDials[i];
         auto& label = playLabels[i];
         const juce::String id(playIds[i]);
+        dial.getProperties().set("standardValueFont", true);
         dial.setLookAndFeel(&sharedKnobLookAndFeel);
         dial.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
         dial.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 72, 18);
@@ -1551,7 +1552,7 @@ void SimulantTransportPanel::updateTargetHighlights(
 void SimulantTransportPanel::updateBottomControlText()
 {
     muteAtValueLabel.setText("MUTE AT", juce::dontSendNotification);
-    pitchAmountValueLabel.setText("PITCH AMT", juce::dontSendNotification);
+    pitchAmountValueLabel.setText("PTCH AMT", juce::dontSendNotification);
     filterAmountValueLabel.setText("FLTR AMT", juce::dontSendNotification);
     volumeAmountValueLabel.setText("VOL AMT", juce::dontSendNotification);
     driveValueLabel.setText("DRIVE", juce::dontSendNotification);
@@ -1716,6 +1717,9 @@ void SimulantTransportPanel::resized()
     placeQuick(flutterSlider, flutterValueLabel, 1);
     placeQuick(fluxSlider, fluxValueLabel, 2);
     placeQuick(pitchAmountSlider, pitchAmountValueLabel, 3);
+    // Preserve the measured space after :: and between PTCH and AMT at 10.5 px.
+    const auto pitchHeading = pitchAmountValueLabel.getBounds();
+    pitchAmountValueLabel.setBounds(pitchHeading.withSizeKeepingCentre(72, pitchHeading.getHeight()));
     placeQuick(filterAmountSlider, filterAmountValueLabel, 3);
     placeQuick(volumeAmountSlider, volumeAmountValueLabel, 3);
 }

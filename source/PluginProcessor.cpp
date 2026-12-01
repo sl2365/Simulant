@@ -40,7 +40,7 @@ SimulantAudioProcessor::SimulantAudioProcessor()
     getPresetsDirectory().createDirectory();
     getSequencesDirectory().createDirectory();
     for (auto& event : midiIncoming) event.store(0, std::memory_order_relaxed);
-    for (auto& pending : midiRelativePending) pending.store(0, std::memory_order_relaxed);
+    for (auto& first : midiFirstValue) first.store(0, std::memory_order_relaxed);
     loadMidiMappings();
     updateMidiCapture();
 }
@@ -156,7 +156,7 @@ void SimulantAudioProcessor::applyLockedColour(juce::ValueTree& state)
 
 namespace
 {
-bool isRelativeNudge(const juce::String& id)
+bool isSequencerNudge(const juce::String& id)
 {
     return id == "sequencerStepNudge" || id == "sequencerGateNudge";
 }
@@ -165,7 +165,7 @@ bool isRelativeNudge(const juce::String& id)
 bool SimulantAudioProcessor::isMidiLearnTarget(const juce::String& id) const
 {
     return id == "sequencerWaveform" || id == "sequencerUserSequence"
-        || isRelativeNudge(id) || parameters.getParameter(id) != nullptr;
+        || isSequencerNudge(id) || parameters.getParameter(id) != nullptr;
 }
 
 // Called only on the message thread, by either the editor arrows or MIDI.
@@ -330,7 +330,6 @@ void SimulantAudioProcessor::clearMidiLearn(const juce::String& id)
     if (cc >= 0)
     {
         midiMapping[static_cast<std::size_t>(cc)].clear();
-        midiRelativePending[static_cast<std::size_t>(cc)].exchange(0, std::memory_order_acq_rel);
         saveMidiMappings();
     }
     updateMidiCapture();
@@ -345,10 +344,9 @@ void SimulantAudioProcessor::captureMidiCC(const juce::MidiBuffer& midi) noexcep
         const int cc = event.data[1] & 0x7f;
         if (cc >= midiCCCount) continue;
         const int value = event.data[2] & 0x7f;
-        const int delta = dca::interfaceState::relativeNudgeDelta(value);
-        if (delta != 0)
-            midiRelativePending[static_cast<std::size_t>(cc)].fetch_add(
-                static_cast<unsigned>(delta), std::memory_order_relaxed);
+        const auto index = static_cast<std::size_t>(cc);
+        if (midiIncoming[index].load(std::memory_order_relaxed) == 0)
+            midiFirstValue[index].store(value, std::memory_order_relaxed);
         const auto packed = (++midiSerial << 14) | (static_cast<std::uint64_t>(cc) << 7)
             | static_cast<std::uint64_t>(value);
         midiIncoming[static_cast<std::size_t>(cc)].store(packed, std::memory_order_release);
@@ -366,14 +364,18 @@ void SimulantAudioProcessor::timerCallback()
         const auto cc = static_cast<std::size_t>((latest >> 7) & 0x7f);
         if (cc < midiMapping.size())
         {
-            for (auto& id : midiMapping) if (id == midiArmedId) id.clear();
+            for (std::size_t i = 0; i < midiMapping.size(); ++i)
+            {
+                if (midiMapping[i] != midiArmedId) continue;
+                midiMapping[i].clear();
+            }
             midiMapping[cc] = midiArmedId;
             midiArmedId.clear();
             saveMidiMappings();
-            // Relative controls learn the CC without shifting the pattern.
-            // Discard the learning gesture (including any coalesced ticks).
-            if (isRelativeNudge(midiMapping[cc]))
-                midiRelativePending[cc].exchange(0, std::memory_order_acq_rel);
+            // The learning gesture sets the starting position without moving
+            // the pattern. Subsequent messages use their exact signed change.
+            if (isSequencerNudge(midiMapping[cc]))
+                midiConsumed[cc] = latest;
             else
                 // Preserve the existing behaviour for absolute controls.
                 dispatchMidiValue(midiMapping[cc], static_cast<int>(latest & 0x7f));
@@ -382,19 +384,22 @@ void SimulantAudioProcessor::timerCallback()
     for (std::size_t cc = 0; cc < midiIncoming.size(); ++cc)
     {
         const auto event = midiIncoming[cc].load(std::memory_order_acquire);
-        const auto ticks = midiRelativePending[cc].exchange(0, std::memory_order_acq_rel);
-        if (isRelativeNudge(midiMapping[cc]))
+        const auto previous = midiConsumed[cc];
+        if (event == previous) continue;
+        midiConsumed[cc] = event;
+        if (isSequencerNudge(midiMapping[cc]))
         {
-            static_assert(simulantfx::sequencer::stepCount == 32,
-                          "Relative CC accumulation uses modulo 32 arithmetic");
-            midiConsumed[cc] = event;
-            const int shift = static_cast<int>(ticks % 32u);
+            // Absolute differences telescope: intermediate positions can be
+            // coalesced without losing any net circular displacement.
+            const int before = previous == 0
+                ? midiFirstValue[cc].load(std::memory_order_relaxed)
+                : static_cast<int>(previous & 0x7f);
+            const int shift = dca::interfaceState::absoluteNudgeDelta(
+                before, static_cast<int>(event & 0x7f));
             if (shift != 0)
                 nudgeSequencerPattern(midiMapping[cc] == "sequencerGateNudge", shift);
             continue;
         }
-        if (event == midiConsumed[cc]) continue;
-        midiConsumed[cc] = event;
         if (midiMapping[cc].isEmpty()) continue;
         dispatchMidiValue(midiMapping[cc], static_cast<int>(event & 0x7f));
     }

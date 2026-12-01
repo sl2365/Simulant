@@ -133,9 +133,10 @@ private:
     juce::File selectedUserSequence;
     static constexpr int midiCCCount = 120; // Channel-mode CCs 120–127 are reserved.
     std::array<std::atomic<std::uint64_t>, midiCCCount> midiIncoming {};
-    // Sum relative ticks rather than coalescing them into the last CC value.
-    // Unsigned modular arithmetic is sufficient for circular 32-step shifts.
-    std::array<std::atomic<unsigned>, midiCCCount> midiRelativePending {};
+    // First captured position for a restored mapping, even if several CCs
+    // arrive before the first timer update. Published before midiIncoming.
+    static_assert(std::atomic<int>::is_always_lock_free, "MIDI capture must be lock-free");
+    std::array<std::atomic<int>, midiCCCount> midiFirstValue {};
     std::array<std::uint64_t, midiCCCount> midiConsumed {};
     std::array<juce::String, midiCCCount> midiMapping {};
     std::atomic<std::uint64_t> midiLatest { 0 };

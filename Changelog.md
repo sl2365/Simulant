@@ -1,3 +1,70 @@
+## v1.30.18 — Absolute MIDI sequencer nudging (2026-12-01)
+
+- Replace relative STEPS/GATE MIDI decoding with exact signed absolute CC position differences: one unit per cell, with circular 32-cell rotation and accurate net movement through rapid CC bursts.
+- Learning establishes the baseline without rotation; restored assignments use the first received position, including when several values arrive before the first timer update. Remove relative tick accumulation and sensitivity scaling. Existing assignment IDs and settings format remain unchanged.
+- Preserve mouse arrows, ordinary MIDI Learn, preset menus, DSP, layout and sequencer playback. Windows build and hardware testing pending.
+
+## v1.30.17 — Relative MIDI nudge sensitivity and preset menu (2026-12-01)
+
+- Match the shared Template STEPS/GATE MIDI nudge behaviour: ignore acceleration magnitude, use two net encoder messages per cell, and retain signed partial movement across updates. Reset partial movement when learning, reassigning or clearing a mapping.
+- Preset-list context menu: Copy, Paste, separator, Delete. Retain the existing Paste availability, Delete confirmation and Recycle Bin behaviour; folder menus are unchanged.
+- Keep independent assignments, 32-cell circular rotation, mouse nudge arrows, absolute MIDI controls, preset handling, DSP and playback unchanged. Windows build, host menu appearance and hardware sensitivity remain unverified.
+
+## v1.30.16 — Preset list deletion (2026-12-01)
+
+- Add Delete preset... to the preset list right-click menu, including Favourites. Match the shared Template overwrite warning styling with a Delete/Cancel dialog and Escape cancellation. Move only the confirmed preset to the system Recycle Bin or Trash; report failure without clearing state.
+- Remove the deleted favourite/copied-file reference and clear the loaded preset's file association when applicable. Retain current parameter values, saved reset baseline, selected folder/Favourites view and all unrelated browser actions.
+- No DSP, sequencer, MIDI Learn or layout changes. Windows compilation, PHI dialogue and actual Recycle Bin behaviour remain unverified.
+
+## v1.30.15 — Preset overwrite confirmation (2026-12-01)
+
+- Require an Overwrite or Cancel warning before SAVE or SAVE AS replaces an existing preset, checking the final destination after applying its extension. New files save without confirmation. Cancelling leaves the file and saved preset state unchanged.
+- Use the existing alert styling, asynchronous editor-safe callback and explicit dialog cleanup during editor teardown. No DSP, parameter, layout or MIDI Learn changes. Windows build and host dialog testing pending.
+
+## v1.30.14 - PLAYBACK row panels and SPACE colours (2026-12-01)
+
+- PLAYBACK: split the seven main columns into separate upper and lower panels, preserving all control positions, 6 px gaps and the full-height BLEND/GAIN and MIX/OUT panels.
+- SPACE: DECAY uses the orange (#FFAD42) readout accent; EARLY uses bright lilac (#B89AF5) for its rotary, legend and reflection trace. Preserve PRE, TAIL and SPRING colours.
+- Adopt the 1.x version prefix and increment from v0.30.13 to v1.30.14. Historical entries are unchanged.
+- GUI-only changes; Windows compilation and PHI visual checks pending.
+
+## v0.30.13 — NOISE, SPACE and PLAYBACK layout (2026-12-01)
+
+- NOISE: requested control order and full-height 1 / 4 / 2-column panels.
+- SPACE: requested order and 5 / 1 / 1-column panels; PRE grey, EARLY orange, SPRING red matching the header.
+- PLAYBACK: align SYNC horizontally with the FADE rotary while retaining its vertical position; LENGTH and synced length orange, SPEED green, FADE red. Both timing modes display LENGTH, with original parameter IDs and tooltips retained.
+- Shared LED-label hitboxes now show the hand cursor, including sequencer controls and effect SYNC buttons. Preserve standard value sizing and all other geometry.
+- GUI-only changes. Windows build and host visuals remain unverified.
+
+## v0.30.12 - LED hit areas, value fonts and MOTION layout (2026-12-01)
+
+- Limit unboxed LED-and-text hit areas to the painted LED/text span, including effect radio options and the changing sequencer Gate Mode caption.
+- Restore ECHO SYNC beneath TIME/DIVISION and match both timing rotaries to the orange readout.
+- Explicitly use the standard 15 px value font for full-size dials and TAPESTOP Play sequencer dials, independent of colour changes; preserve compact CHAR1/2 values. Correct the pitch amount heading to PTCH AMT with the standard marker gap.
+- Rearrange MOTION into the requested control order and grouped panels: columns 1-2, then five single-column panels. Preserve the uniform grid.
+- GUI changes only; Windows compilation and PHI visual checks pending.
+
+## v0.30.11 — Digital, Dynamics and Echo polish (2026-12-01)
+
+- DIGITAL: RATE and HOLD now use the same green rotary accent as the waveform display, and ERROR uses the red error accent.
+- DYNAMICS: CEILING now uses the red limiter accent, CEILING and ADAPT are swapped, and the page is split into top-row and bottom-row panels.
+- ECHO: FEEDBACK heading shortened to FDBK while keeping the existing tooltip; FDBK now uses the red display accent; TIME remains orange; HEAD 1 is now teal to avoid clashing with TIME; HEADS option numbers follow the display colours; the top display now shows the full "1000 ms" text; the HEADS radio heading now renders as ":: HEADS"; and the page uses the requested grouped layout.
+- TAPESTOP: the contextual pitch amount header now uses PTCHAMT so the heading reads with a standard gap after ::.
+
+## v0.30.10 — VHS accents and WEAR/DIGITAL grouped panels (2026-12-01)
+
+- Match the VHS DROPOUT rotary arc and indicator to the measured dropout trace (#D95757); give the three VHS radio headings one measured font-space between the drag marker and caption.
+- Divide WEAR columns 1–6 into separate upper and lower panels; keep column 7 full-height. Preserve all WEAR control positions.
+- Group DIGITAL columns 1–3 and 4–7; reorder the lower row to HOLD, BIAS, ERROR, GLITCH, DRIVE, TONE, SPREAD. Match the HOLD rotary arc and indicator to the green reference reconstruction trace (#55C96B).
+- Preserve the uniform grid, header assignment colours, parameter definitions, DSP and all unrelated controls. Windows compilation and PHI visual checks pending.
+
+## v0.30.9 — TAPE and VHS grouped panels (2026-12-01)
+
+- Reorder TAPE into three full-height panels spanning columns 1–2, 3–4 and 5–7.
+- Reorder VHS into a full-height panel spanning columns 1–3 and two separate 82 px-high row panels spanning columns 4–7, with a 6 px vertical gap. Preserve MODE, SPEED and FIELD radio controls.
+- Shorten the visible VHS BANDWIDTH heading to BAND, retaining the full help name and original parameter metadata. Remove the now unnecessary special-width label and paint override.
+- Preserve the approved nine-column grid, master and local gain positions, all other layouts and DSP. Windows compilation and PHI visual checks pending.
+
 ## v0.30.8 — Uniform grid including master MIX/OUT (2026-11-30)
 
 - Include MIX/OUT in the full-width nine-column grid. All regular single-column panels share width 694/9 − 6 px; all grouped panels use the same column formula and exact 6 px gaps. Preserve the existing overall control area and selector pane.
