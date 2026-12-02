@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "ComponentThemeEditor.h"
 #include "SimulantTransportPanel.h"
 #include <cmath>
 #include <functional>
@@ -159,6 +160,7 @@ private:
         bool dragHandleOnly = false;
         bool dragHandleRight = false;
         void setTargetAppearance(bool assigned, juce::Colour accent);
+        void refreshThemeColour();
         void paint(juce::Graphics&) override;
         void mouseDrag(const juce::MouseEvent&) override;
     private:
@@ -178,10 +180,12 @@ private:
     class SequencerPanel;
     class MidiLearnOverlay;
     class FolderTreeItem;
-    class LookAndFeel final : public juce::LookAndFeel_V4
+    class LookAndFeel final : public juce::LookAndFeel_V4, public templateTheme::PaletteProvider
     {
     public:
         explicit LookAndFeel(bool compactPopupFont = false, bool zoomPopup = false);
+        void setThemePalette(const templateTheme::Palette& palette);
+        const templateTheme::Palette& getThemePalette() const noexcept override { return *componentPalette; }
         juce::Label* createSliderTextBox(juce::Slider&) override;
         juce::Font getPopupMenuFont() override;
         juce::Font getComboBoxFont(juce::ComboBox&) override;
@@ -215,6 +219,8 @@ private:
             return popupBorderColourProvider ? popupBorderColourProvider() : popupBorderColour;
         }
     private:
+        templateTheme::Palette initialPalette = templateTheme::factoryPalette();
+        const templateTheme::Palette* componentPalette = &initialPalette;
         juce::Colour popupBorderColour;
         std::function<juce::Colour()> popupBorderColourProvider;
         bool useCompactPopupFont = false;
@@ -225,6 +231,8 @@ private:
     LookAndFeel lookAndFeel;
     LookAndFeel zoomLookAndFeel { false, true };
     juce::Component content;
+    juce::ToggleButton componentThemeButton;
+    std::unique_ptr<templateTheme::ComponentThemeEditor> componentThemeEditor;
     std::vector<std::unique_ptr<Dial>> dials;
     std::array<Dial*, simulantfx::tape::count> tapeDials {};
     std::array<Dial*, simulantfx::vinyl::count> vinylDials {};
@@ -333,6 +341,9 @@ private:
     Dial* addDial(const char*, const char*, const char*,
                   bool attachToParameter = true);
     bool restoreDialFromSavedState(Dial&);
+    void refreshComponentTheme();
+    juce::Colour themeAccent() const;
+    juce::Colour colourBarColour() const;
     void paintPanelSurround(juce::Graphics&, juce::Rectangle<float>, float globalY) const;
     void setPresetBrowserOpen(bool);
     void updatePresetBrowserVisibility();
@@ -380,6 +391,7 @@ private:
     void saveInterfaceSettings() const;
 
     bool zoomReady = false, zoomMenuOpen = false, closingEditor = false;
+    bool presetChooserActive = false, folderDeleteDialogActive = false;
     int observedEditorWidth = designWidth;
     double observedThemeValue = 50.0;
     int stableSettingsTicks = 0;

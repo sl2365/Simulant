@@ -35,6 +35,13 @@ SimulantAudioProcessor::SimulantAudioProcessor()
     parameters.state.setProperty("schemaVersion", stateSchemaVersion, nullptr);
     setSavedParameterState(parameters.copyState());
     getSettingsDirectory().createDirectory();
+    themeSettings = getSettingsDirectory();
+    if (themeSettings.createDirectory().failed() || !themeSettings.hasWriteAccess())
+        themeSettings = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+            .getChildFile("Dead Channel Audio").getChildFile(juce::String(JucePlugin_Name) + "_Data")
+            .getChildFile("Settings");
+    themeSettings.createDirectory();
+    templateTheme::readTheme(themeSettings.getChildFile("Theme.xml"), componentColours);
     initialiseInterfaceState();
     setSavedParameterState(parameters.copyState());
     getPresetsDirectory().createDirectory();
@@ -164,6 +171,8 @@ bool isSequencerNudge(const juce::String& id)
 
 bool SimulantAudioProcessor::isMidiLearnTarget(const juce::String& id) const
 {
+    for (const auto* colourId : colourIds)
+        if (id == colourId) return false;
     return id == "sequencerWaveform" || id == "sequencerUserSequence"
         || isSequencerNudge(id) || parameters.getParameter(id) != nullptr;
 }

@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include <cmath>
+#include <functional>
 
 // Dusk v1.29.1 compactFilterRadio rendering, specialised for radio groups.
 // Heading alignment is left rather than Dusk's centred ComboBox heading.
@@ -76,8 +77,10 @@ inline void configure(juce::ToggleButton& button)
 }
 
 inline void draw(juce::Graphics& g, juce::ToggleButton& button,
-                 bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown)
+                 bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown,
+                 const std::function<juce::Colour(juce::Colour)>& resolve = {})
 {
+    const auto ink = [&resolve](juce::Colour c) { return resolve ? resolve(c) : c; };
     const auto bounds = button.getLocalBounds().toFloat();
     const bool active = button.getToggleState();
     const bool enabled = button.isEnabled();
@@ -87,6 +90,7 @@ inline void draw(juce::Graphics& g, juce::ToggleButton& button,
     if (configuredColour.isNotEmpty())
         activeColour = juce::Colour::fromString(configuredColour);
 
+    activeColour = ink(activeColour);
     if (shouldDrawButtonAsHighlighted)
         activeColour = activeColour.brighter(0.10f);
     if (shouldDrawButtonAsDown)
@@ -103,9 +107,9 @@ inline void draw(juce::Graphics& g, juce::ToggleButton& button,
 
     // Compact filter selectors use Transform's radio treatment: a dark
     // centre, grey/amber ring and a small amber dot for the selected item.
-    g.setColour(juce::Colour(0xff24282e));
+    g.setColour(ink(juce::Colour(0xff24282e)));
     g.fillEllipse(ledBounds);
-    g.setColour(active ? activeColour.brighter(0.30f) : juce::Colour(0xff596069));
+    g.setColour(active ? activeColour.brighter(0.30f) : ink(juce::Colour(0xff596069)));
     g.drawEllipse(ledBounds, 1.0f);
     if (active)
     {
@@ -115,7 +119,7 @@ inline void draw(juce::Graphics& g, juce::ToggleButton& button,
 
     g.setColour(button.isEnabled()
         ? button.findColour(juce::ToggleButton::textColourId)
-        : textColour().darker(0.35f));
+        : ink(textColour()).darker(0.35f));
     g.setFont(toggleFont);
     const int textX = juce::roundToInt(centre.x + diameter * 0.5f + 5.0f);
     g.drawFittedText(button.getButtonText(), textX, 0,

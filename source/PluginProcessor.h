@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "ThemePalette.h"
 #include "SimulantSequencer.h"
 #include "SimulantModules.h"
 #include "SimulantMediaDisplay.h"
@@ -60,6 +61,10 @@ public:
     int getInstanceZoom() const noexcept { return instanceZoom.load(); }
     void setInstanceZoom(int value) noexcept { instanceZoom.store(juce::jlimit(75, 300, value)); }
     void saveDefaultZoom() const;
+    // Message-thread-only component palette, never serialized with host/preset state.
+    templateTheme::Palette& componentPalette() noexcept { return componentColours; }
+    juce::File& componentThemeFile() noexcept { return associatedThemeFile; }
+    const juce::File& componentThemeSettings() const noexcept { return themeSettings; }
     bool isSequencerColourLocked() const noexcept { return colourLocked.load(); }
     void toggleSequencerColourLock();
     bool isMidiLearnTarget(const juce::String& id) const;
@@ -115,6 +120,8 @@ public:
         const juce::String& parameterId) const noexcept;
 
 private:
+    templateTheme::Palette componentColours = templateTheme::factoryPalette();
+    juce::File associatedThemeFile, themeSettings;
     static constexpr std::array<const char*, 3> colourIds {{ "sequencerHue", "sequencerSaturation", "sequencerLuminance" }};
     std::atomic<int> instanceZoom { 100 };
     std::atomic<float> displayBpm { 120.0f };

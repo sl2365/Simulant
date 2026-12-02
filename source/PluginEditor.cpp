@@ -119,8 +119,6 @@ juce::Path makeStarPath(juce::Rectangle<float> bounds)
 }
 
 // Silver-grey sampled from the original TapeStopper surround reference.
-const juce::Colour simulantGradientTop(0xff595b5a);
-const juce::Colour simulantGradientBottom(0xff323433);
 const juce::Colour simulantAccentColour(0xffaaacab);
 
 struct InterfaceSettings
@@ -174,15 +172,17 @@ class PresetPopupList final : public juce::PopupMenu::CustomComponent,
 public:
     PresetPopupList(juce::Array<juce::File> filesToUse,
                     const juce::File& currentFile,
+                    const templateTheme::Palette& paletteToUse,
                     std::function<void(const juce::File&)> selectionCallback)
         : juce::PopupMenu::CustomComponent(false),
           files(std::move(filesToUse)),
+          palette(paletteToUse),
           onSelected(std::move(selectionCallback)),
           list("Preset quick list", this)
     {
         list.setRowHeight(rowHeight);
         list.setColour(juce::ListBox::backgroundColourId,
-                       juce::Colour(0xff14181d));
+                       templateTheme::colour(palette,templateTheme::menuBackground));
         list.setColour(juce::ListBox::outlineColourId,
                        juce::Colours::transparentBlack);
         list.setOutlineThickness(0);
@@ -229,15 +229,15 @@ private:
 
         if (rowIsSelected)
         {
-            g.setColour(juce::Colour(0xff2a3037));
+            g.setColour(templateTheme::mapColour(palette, juce::Colour(0xff2a3037)));
             g.fillRoundedRectangle(3.0f, 1.0f,
                                    static_cast<float>(width - 6),
                                    static_cast<float>(height - 2), 2.0f);
         }
 
         g.setColour(rowIsSelected
-            ? knobIndicatorColour.brighter(0.28f)
-            : knobValueColour);
+            ? templateTheme::mapColour(palette, knobIndicatorColour).brighter(0.28f)
+            : templateTheme::mapColour(palette, knobValueColour));
         g.setFont(getLookAndFeel().getPopupMenuFont());
         g.drawFittedText(files.getReference(row).getFileNameWithoutExtension(),
                          8, 0, juce::jmax(0, width - 16), height,
@@ -267,6 +267,7 @@ private:
     static constexpr int rowHeight = 20;
     static constexpr int maximumVisibleRows = 20;
     juce::Array<juce::File> files;
+    const templateTheme::Palette& palette;
     std::function<void(const juce::File&)> onSelected;
     juce::ListBox list;
     int rowToReveal = -1;
@@ -332,15 +333,15 @@ public:
     {
         if (isSelected())
         {
-            g.setColour(presetAccentColour.withAlpha(0.30f));
+            g.setColour(templateTheme::ink(*this, presetAccentColour).withAlpha(0.30f));
             g.fillRoundedRectangle(0.0f, 1.0f, static_cast<float>(width),
                                    static_cast<float>(height - 2), 3.0f);
         }
 
         if (isFavouriteItem)
         {
-            g.setColour(isSelected() ? knobIndicatorColour
-                                     : knobLabelColour.brighter(0.12f));
+            g.setColour(isSelected() ? templateTheme::ink(*this, knobIndicatorColour)
+                                     : templateTheme::ink(*this, knobLabelColour).brighter(0.12f));
             g.fillPath(makeStarPath({ 2.0f,
                 static_cast<float>(height) * 0.5f - 6.0f,
                 12.0f, 12.0f }));
@@ -350,14 +351,14 @@ public:
             const auto folderBounds = juce::Rectangle<float>(
                 2.0f, static_cast<float>(height) * 0.5f - 5.0f,
                 13.0f, 10.0f);
-            g.setColour(isSelected() ? knobIndicatorColour
-                                     : knobLabelColour.brighter(0.12f));
+            g.setColour(isSelected() ? templateTheme::ink(*this, knobIndicatorColour)
+                                     : templateTheme::ink(*this, knobLabelColour).brighter(0.12f));
             g.fillRoundedRectangle(folderBounds, 1.5f);
             g.fillRect(folderBounds.getX() + 1.5f,
                        folderBounds.getY() - 2.0f, 5.0f, 3.0f);
         }
         g.setColour(isSelected() ? juce::Colours::white
-                                 : knobValueColour);
+                                 : templateTheme::ink(*this, knobValueColour));
         g.setFont(juce::Font(juce::FontOptions(11.0f)));
         g.drawFittedText(isFavouriteItem ? "Favourites"
                                          : directory.getFileName(),
@@ -469,7 +470,7 @@ public:
         void paint(juce::Graphics& graphics) override
         {
             const auto whole = getLocalBounds().toFloat();
-            graphics.setColour(juce::Colour(0xff10151a));
+            graphics.setColour(templateTheme::ink(*this, juce::Colour(0xff10151a)));
             graphics.fillRoundedRectangle(whole, 5.0f);
             const auto graph = graphBounds();
             const float columnWidth = graph.getWidth()
@@ -533,7 +534,7 @@ public:
                     x, graph.getY(), columnWidth, graph.getHeight());
                 if ((step / 4) % 2 != 0)
                 {
-                    graphics.setColour(juce::Colour(0x0dffffff));
+                    graphics.setColour(templateTheme::ink(*this, juce::Colour(0x0dffffff)));
                     graphics.fillRect(cell);
                 }
                 if (step == active)
@@ -562,12 +563,12 @@ public:
                         juce::jmax(1.0f, columnWidth - 2.0f),
                         juce::jmax(0.0f, graph.getHeight() * displayed));
                 }
-                graphics.setColour(juce::Colour(0x553b4650));
+                graphics.setColour(templateTheme::ink(*this, juce::Colour(0x553b4650)));
                 graphics.drawVerticalLine(juce::roundToInt(x + columnWidth),
                                            graph.getY(), graph.getBottom());
                 if (step % 4 == 0)
                 {
-                    graphics.setColour(knobLabelColour);
+                    graphics.setColour(templateTheme::ink(*this, knobLabelColour));
                     graphics.drawText(juce::String(step + 1),
                         juce::roundToInt(x), 0,
                         juce::roundToInt(columnWidth * 4.0f), 12,
@@ -603,7 +604,7 @@ public:
                         envelope.lineTo(x, y);
                 }
             }
-            graphics.setColour(juce::Colour(0xb0000000));
+            graphics.setColour(templateTheme::ink(*this, juce::Colour(0xb0000000)));
             graphics.strokePath(envelope, juce::PathStrokeType(3.2f));
             graphics.setColour(accent.brighter(0.50f));
             graphics.strokePath(envelope, juce::PathStrokeType(1.35f));
@@ -612,7 +613,7 @@ public:
                 if (step >= first && step <= last)
                     continue;
                 const float x = graph.getX() + columnWidth * step;
-                graphics.setColour(juce::Colour(0xb0101419));
+                graphics.setColour(templateTheme::ink(*this, juce::Colour(0xb0101419)));
                 graphics.fillRect(x, graph.getY(), columnWidth,
                                   graph.getHeight());
             }
@@ -638,7 +639,7 @@ public:
                 const auto cellAccent = accent.withAlpha(
                     step == active ? 0.95f : 0.72f);
 
-                graphics.setColour(juce::Colour(0xff111820));
+                graphics.setColour(templateTheme::ink(*this, juce::Colour(0xff111820)));
                 graphics.fillRoundedRectangle(cell, 2.0f);
                 if (mode == simulantfx::sequencer::GateStepMode::shortStep)
                 {
@@ -666,7 +667,7 @@ public:
                         arrow.startNewSubPath(centre.x + halfWidth, centre.y);
                         arrow.lineTo(centre.x + halfWidth - halfHeight,
                                      centre.y + halfHeight);
-                        graphics.setColour(juce::Colour(0xff10151a)
+                        graphics.setColour(templateTheme::ink(*this, juce::Colour(0xff10151a))
                                                .withAlpha(0.88f));
                         graphics.strokePath(
                             arrow, juce::PathStrokeType(1.25f));
@@ -675,12 +676,12 @@ public:
 
                 graphics.setColour(
                     mode == simulantfx::sequencer::GateStepMode::off
-                        ? knobTrackColour : cellAccent.brighter(0.18f));
+                        ? templateTheme::ink(*this, knobTrackColour) : cellAccent.brighter(0.18f));
                 graphics.drawRoundedRectangle(
                     cell, 2.0f, step == active ? 1.4f : 0.8f);
                 if (step < first || step > last)
                 {
-                    graphics.setColour(juce::Colour(0xb0101419));
+                    graphics.setColour(templateTheme::ink(*this, juce::Colour(0xb0101419)));
                     graphics.fillRoundedRectangle(cell, 2.0f);
                 }
             }
@@ -1082,26 +1083,26 @@ public:
 
         void paint(juce::Graphics& graphics) override
         {
-            graphics.setColour(juce::Colour(0xff10151a));
+            graphics.setColour(templateTheme::ink(*this, juce::Colour(0xff10151a)));
             graphics.fillRoundedRectangle(getLocalBounds().toFloat(), 5.0f);
             graphics.setColour(dragOver
-                ? controlAccentColour.brighter(0.25f)
-                : controlAccentColour.withAlpha(0.65f));
+                ? templateTheme::ink(*this, controlAccentColour).brighter(0.25f)
+                : templateTheme::ink(*this, controlAccentColour).withAlpha(0.65f));
             graphics.drawRoundedRectangle(getLocalBounds().toFloat().reduced(0.5f),
                                            5.0f, dragOver ? 2.0f : 1.0f);
-            graphics.setColour(knobLabelColour);
+            graphics.setColour(templateTheme::ink(*this, knobLabelColour));
             graphics.setFont(juce::FontOptions(10.5f, juce::Font::bold));
             graphics.drawText("TARGETS", 5, 3, getWidth() - 10, 14,
                               juce::Justification::centred);
-            graphics.setColour(knobIndicatorColour);
+            graphics.setColour(templateTheme::ink(*this, knobIndicatorColour));
             graphics.setFont(juce::FontOptions(12.5f, juce::Font::bold));
             graphics.drawText("!!!", randomButtonBounds(),
                               juce::Justification::centred, false);
             const auto slots = assignedSlots();
-            const auto depthColour = simulantAccentColour;
+            const auto depthColour = templateTheme::colour(templateTheme::getPalette(getLookAndFeel()), templateTheme::effectTop);
             if (slots.empty())
             {
-                graphics.setColour(knobLabelColour.darker(0.25f));
+                graphics.setColour(templateTheme::ink(*this, knobLabelColour).darker(0.25f));
                 graphics.setFont(juce::FontOptions(10.5f));
                 graphics.drawFittedText("DROP PARAMETER LABELS HERE",
                     8, 28, getWidth() - 16, getHeight() - 36,
@@ -1123,18 +1124,18 @@ public:
                 const int y = 20 + visibleRow * rowHeight;
                 const bool isEnabled = enabledForSlot(slot);
                 graphics.setColour(isEnabled
-                                             ? controlAccentColour.withAlpha(0.18f)
-                                             : juce::Colour(0xff171c21));
+                                             ? templateTheme::ink(*this, controlAccentColour).withAlpha(0.18f)
+                                             : templateTheme::ink(*this, juce::Colour(0xff171c21)));
                 graphics.fillRoundedRectangle(4.0f, static_cast<float>(y),
                     static_cast<float>(getWidth() - 8),
                     static_cast<float>(rowHeight - 2), 2.5f);
-                graphics.setColour(isEnabled ? controlAccentColour
-                                             : knobTrackColour);
+                graphics.setColour(isEnabled ? templateTheme::ink(*this, controlAccentColour)
+                                             : templateTheme::ink(*this, knobTrackColour));
                 graphics.fillEllipse(8.0f, static_cast<float>(y + 6), 6.0f, 6.0f);
 
                 const auto knob = depthBoundsForVisibleRow(visibleRow).toFloat();
                 const float rowAlpha = isEnabled ? 1.0f : 0.42f;
-                graphics.setColour(juce::Colour(0xff090c0f).withMultipliedAlpha(
+                graphics.setColour(templateTheme::ink(*this, juce::Colour(0xff090c0f)).withMultipliedAlpha(
                     rowAlpha));
                 graphics.fillEllipse(knob);
                 graphics.setColour(depthColour.withAlpha(
@@ -1162,14 +1163,14 @@ public:
                             juce::PathStrokeType::rounded));
                 }
 
-                graphics.setColour(isEnabled ? knobValueColour
-                                             : knobLabelColour.darker(0.35f));
+                graphics.setColour(isEnabled ? templateTheme::ink(*this, knobValueColour)
+                                             : templateTheme::ink(*this, knobLabelColour).darker(0.35f));
                 graphics.setFont(juce::FontOptions(10.5f,
                     isEnabled ? juce::Font::bold : juce::Font::plain));
                 graphics.drawFittedText(simulantfx::sequencer::targetName(
                         choiceForSlot(slot)), 38, y + 1, getWidth() - 61,
                     rowHeight - 4, juce::Justification::centredLeft, 1);
-                graphics.setColour(knobLabelColour);
+                graphics.setColour(templateTheme::ink(*this, knobLabelColour));
                 const float closeX = static_cast<float>(getWidth() - 12);
                 const float closeY = static_cast<float>(y)
                                    + 0.5f * static_cast<float>(rowHeight - 2);
@@ -1180,7 +1181,7 @@ public:
             }
             if (canScrollUp())
             {
-                graphics.setColour(controlAccentColour);
+                graphics.setColour(templateTheme::ink(*this, controlAccentColour));
                 const auto bounds = scrollUpBounds().toFloat();
                 const auto centre = bounds.getCentre();
                 graphics.drawLine(centre.x - 4.0f, centre.y + 2.0f,
@@ -1190,7 +1191,7 @@ public:
             }
             if (canScrollDown())
             {
-                graphics.setColour(controlAccentColour);
+                graphics.setColour(templateTheme::ink(*this, controlAccentColour));
                 const auto bounds = scrollDownBounds().toFloat();
                 const auto centre = bounds.getCentre();
                 graphics.drawLine(centre.x - 4.0f, centre.y - 2.0f,
@@ -1540,6 +1541,7 @@ public:
           targets(audioProcessor, showHelp)
     {
         setLookAndFeel(&sharedLookAndFeel);
+        patternMenuLookAndFeel.setThemePalette(sharedLookAndFeel.getThemePalette());
         addMouseListener(this, true);
         addAndMakeVisible(grid);
         addAndMakeVisible(targets);
@@ -2056,6 +2058,14 @@ public:
                                  juce::dontSendNotification);
         updateAccent();
     }
+    bool isSequenceChooserActive() const noexcept { return sequenceChooserActive; }
+
+    void refreshComponentTheme(const templateTheme::Palette& palette)
+    {
+        patternMenuLookAndFeel.setThemePalette(palette);
+        grid.repaint(); targets.repaint(); repaint();
+    }
+
     void updateTargetHighlights()
     {
         const auto targetAccent = getTargetAccent();
@@ -2107,18 +2117,19 @@ public:
     {
         if (paintSurround != nullptr)
             paintSurround(graphics, getLocalBounds().toFloat());
-        const auto panelColour = juce::Colour(0xff171b20);
-        const auto drawPanel = [&graphics, panelColour](juce::Rectangle<float> area)
+        const auto panelColour = templateTheme::colour(
+            templateTheme::getPalette(getLookAndFeel()), templateTheme::sequencerPanelBackground);
+        const auto drawPanel = [this, &graphics, panelColour](juce::Rectangle<float> area)
         {
             graphics.setColour(panelColour);
             graphics.fillRoundedRectangle(area, 8.0f);
-            graphics.setColour(knobTrackColour);
+            graphics.setColour(templateTheme::ink(*this, knobTrackColour));
             graphics.drawRoundedRectangle(area, 8.0f, 1.0f);
         };
         drawPanel({ 10.0f, 10.0f, static_cast<float>(getWidth() - 20), 68.0f });
         drawPanel({ 10.0f, 84.0f, static_cast<float>(getWidth() - 20), 152.0f });
         graphics.setColour(sequencerControlsEnabled
-            ? knobLabelColour : knobLabelColour.darker(0.48f));
+            ? templateTheme::ink(*this, knobLabelColour) : templateTheme::ink(*this, knobLabelColour).darker(0.48f));
         graphics.setFont(juce::FontOptions(10.5f, juce::Font::bold));
         graphics.drawText("RATE", 243, 11, 60, 13,
                           juce::Justification::centred);
@@ -2388,7 +2399,8 @@ private:
     std::unique_ptr<SliderAttachment> makeSliderAttachment(
         const juce::String& id, juce::Slider& slider)
     {
-        slider.getProperties().set("midiLearnId", id);
+        if (processor.isMidiLearnTarget(id))
+            slider.getProperties().set("midiLearnId", id);
         return std::make_unique<SliderAttachment>(processor.parameters,
                                                    id, slider);
     }
@@ -2422,6 +2434,8 @@ private:
             static_cast<float>(saturationSlider.getValue()),
             0.72f, 1.0f);
         const auto stepAccent = getTargetAccent();
+        for (auto* slider : { &colourSlider, &saturationSlider, &luminanceSlider })
+            slider->getProperties().set("themeHsl", true);
         colourSlider.setColour(juce::Slider::rotarySliderFillColourId, accent);
         saturationSlider.setColour(juce::Slider::rotarySliderFillColourId,
                                    accent);
@@ -2494,6 +2508,8 @@ private:
 
     void saveUserSequence()
     {
+        if (sequenceChooserActive) return;
+        sequenceChooserActive = true;
         sequenceFileChooser = std::make_unique<juce::FileChooser>(
             "Save Simulant User Sequence",
             SimulantAudioProcessor::getSequencesDirectory()
@@ -2504,40 +2520,45 @@ private:
                 | juce::FileBrowserComponent::canSelectFiles,
             [safeThis](const juce::FileChooser& chooser)
             {
-                if (safeThis == nullptr)
-                    return;
-                auto file = chooser.getResult();
-                if (file == juce::File())
-                    return;
-                if (! file.hasFileExtension(".simulantseq"))
-                    file = file.withFileExtension(".simulantseq");
-                auto xml = std::make_unique<juce::XmlElement>(
-                    "SimulantSequence");
-                xml->setAttribute("gateShort",
-                    safeThis->shortGateSlider.getValue());
-                xml->setAttribute("gateLong",
-                    safeThis->longGateSlider.getValue());
-                for (int step = 0; step < simulantfx::sequencer::stepCount;
-                     ++step)
+                const auto chosenFile = chooser.getResult();
+                juce::MessageManager::callAsync([safeThis, chosenFile]() mutable
                 {
-                    auto* element = xml->createNewChildElement("Step");
-                    element->setAttribute("index", step);
-                    const auto read = [&safeThis](const juce::String& id)
+                    if (safeThis == nullptr)
+                        return;
+                    safeThis->sequenceChooserActive = false;
+                    safeThis->sequenceFileChooser.reset();
+                    auto file = chosenFile;
+                    if (file == juce::File())
+                        return;
+                    if (! file.hasFileExtension(".simulantseq"))
+                        file = file.withFileExtension(".simulantseq");
+                    auto xml = std::make_unique<juce::XmlElement>(
+                        "SimulantSequence");
+                    xml->setAttribute("gateShort",
+                        safeThis->shortGateSlider.getValue());
+                    xml->setAttribute("gateLong",
+                        safeThis->longGateSlider.getValue());
+                    for (int step = 0; step < simulantfx::sequencer::stepCount;
+                         ++step)
                     {
-                        auto* parameter = safeThis->processor.parameters
-                            .getParameter(id);
-                        return parameter != nullptr
-                            ? parameter->convertFrom0to1(parameter->getValue())
-                            : 0.0f;
-                    };
-                    element->setAttribute("value", read(
-                        simulantfx::sequencer::stepParameterId(step)));
-                    element->setAttribute("gate", read(
-                        simulantfx::sequencer::gateStepParameterId(step)));
-                }
-                if (xml->writeTo(file))
-                    safeThis->refreshUserSequences();
-                safeThis->sequenceFileChooser.reset();
+                        auto* element = xml->createNewChildElement("Step");
+                        element->setAttribute("index", step);
+                        const auto read = [&safeThis](const juce::String& id)
+                        {
+                            auto* parameter = safeThis->processor.parameters
+                                .getParameter(id);
+                            return parameter != nullptr
+                                ? parameter->convertFrom0to1(parameter->getValue())
+                                : 0.0f;
+                        };
+                        element->setAttribute("value", read(
+                            simulantfx::sequencer::stepParameterId(step)));
+                        element->setAttribute("gate", read(
+                            simulantfx::sequencer::gateStepParameterId(step)));
+                    }
+                    if (xml->writeTo(file))
+                        safeThis->refreshUserSequences();
+                });
             });
     }
 
@@ -2598,6 +2619,7 @@ private:
         luminanceAttachment, shortGateAttachment, longGateAttachment;
     juce::Array<juce::File> userSequenceFiles;
     std::unique_ptr<juce::FileChooser> sequenceFileChooser;
+    bool sequenceChooserActive = false;
     juce::Colour accent { 0xff34d6c6 };
     int linkedRangeLength = simulantfx::sequencer::stepCount - 1;
     int displayedPolarityMode = -1;
@@ -2656,9 +2678,13 @@ void SimulantAudioProcessorEditor::ParameterDragLabel::setTargetAppearance(
 
     targetAssigned = assigned;
     targetAccent = accent;
-    setColour(juce::Label::textColourId,
-              targetAssigned ? targetAccent : knobLabelColour);
+    refreshThemeColour();
     repaint();
+}
+
+void SimulantAudioProcessorEditor::ParameterDragLabel::refreshThemeColour()
+{
+    setColour(juce::Label::textColourId, targetAssigned ? targetAccent : templateTheme::ink(*this,knobLabelColour));
 }
 
 void SimulantAudioProcessorEditor::ParameterDragLabel::paint(
@@ -2675,7 +2701,7 @@ void SimulantAudioProcessorEditor::ParameterDragLabel::paint(
         return;
     }
 
-    auto colour = targetAssigned ? targetAccent : knobLabelColour;
+    auto colour = targetAssigned ? targetAccent : templateTheme::ink(*this, knobLabelColour);
     if (! isEnabled())
         colour = colour.darker(0.42f);
 
@@ -2780,6 +2806,16 @@ SimulantAudioProcessorEditor::LookAndFeel::LookAndFeel(
               knobValueColour);
 }
 
+void SimulantAudioProcessorEditor::LookAndFeel::setThemePalette(const templateTheme::Palette& palette)
+{
+    componentPalette = &palette;
+    setColour(juce::Slider::textBoxTextColourId, templateTheme::colour(palette,templateTheme::value));
+    setColour(juce::PopupMenu::backgroundColourId, templateTheme::colour(palette,templateTheme::menuBackground));
+    setColour(juce::PopupMenu::textColourId, templateTheme::colour(palette,templateTheme::value));
+    setColour(juce::PopupMenu::highlightedBackgroundColourId, templateTheme::colour(palette,templateTheme::menuHighlight));
+    setColour(juce::PopupMenu::highlightedTextColourId, templateTheme::colour(palette,templateTheme::value));
+}
+
 juce::Font SimulantAudioProcessorEditor::LookAndFeel::getPopupMenuFont()
 {
     auto font = juce::LookAndFeel_V4::getPopupMenuFont();
@@ -2827,10 +2863,12 @@ void SimulantAudioProcessorEditor::LookAndFeel::drawRotarySlider(
                                            static_cast<float>(y + height) * 0.5f);
     const auto angle = startAngle + position * (endAngle - startAngle);
     const bool enabled = slider.isEnabled();
-    const auto trackColour = enabled ? knobTrackColour : juce::Colour(0xff25292e);
-    const auto bodyColour = enabled ? knobBodyColour : juce::Colour(0xff202328);
-    auto indicatorColour = enabled ? slider.findColour(juce::Slider::rotarySliderFillColourId)
-                                   : juce::Colour(0xff555b63);
+    const auto trackColour = enabled ? templateTheme::ink(*this, knobTrackColour) : templateTheme::ink(*this, juce::Colour(0xff25292e));
+    const auto bodyColour = enabled ? templateTheme::ink(*this, knobBodyColour) : templateTheme::ink(*this, juce::Colour(0xff202328));
+    auto indicatorColour = enabled ? (static_cast<bool>(slider.getProperties().getWithDefault("themeHsl",false))
+            ? slider.findColour(juce::Slider::rotarySliderFillColourId)
+            : templateTheme::ink(*this, slider.findColour(juce::Slider::rotarySliderFillColourId)))
+                                   : templateTheme::ink(*this, juce::Colour(0xff555b63));
 
     if (enabled && slider.isMouseOverOrDragging())
         indicatorColour = indicatorColour.brighter(0.10f);
@@ -2907,8 +2945,10 @@ void SimulantAudioProcessorEditor::LookAndFeel::drawLinearSlider(
 
     const bool enabled = slider.isEnabled();
     const auto accent = enabled
-        ? slider.findColour(juce::Slider::rotarySliderFillColourId)
-        : juce::Colour(0xff555b63);
+        ? (static_cast<bool>(slider.getProperties().getWithDefault("themeHsl",false))
+            ? slider.findColour(juce::Slider::rotarySliderFillColourId)
+            : templateTheme::ink(*this, slider.findColour(juce::Slider::rotarySliderFillColourId)))
+        : templateTheme::ink(*this, juce::Colour(0xff555b63));
     if (style == juce::Slider::LinearHorizontal)
     {
         const float left = static_cast<float>(x + 1);
@@ -2916,8 +2956,8 @@ void SimulantAudioProcessorEditor::LookAndFeel::drawLinearSlider(
         const float centreX = 0.5f * (left + right);
         const float centreY = static_cast<float>(y + height / 2);
         graphics.setColour(enabled
-            ? juce::Colour(0xffb5bac0).withAlpha(0.86f)
-            : juce::Colour(0xff555b63).withAlpha(0.58f));
+            ? templateTheme::ink(*this, juce::Colour(0xffb5bac0)).withAlpha(0.86f)
+            : templateTheme::ink(*this, juce::Colour(0xff555b63)).withAlpha(0.58f));
         graphics.drawLine(left, centreY, right, centreY, 1.25f);
         graphics.drawLine(centreX, centreY - 4.0f,
                           centreX, centreY + 4.0f, 1.0f);
@@ -2933,14 +2973,14 @@ void SimulantAudioProcessorEditor::LookAndFeel::drawLinearSlider(
     const float bottom = static_cast<float>(y + height - 1);
     const float centreY = 0.5f * (top + bottom);
     graphics.setColour(enabled
-        ? knobTrackColour.withAlpha(0.90f)
-        : juce::Colour(0xff555b63).withAlpha(0.58f));
+        ? templateTheme::ink(*this, knobTrackColour).withAlpha(0.90f)
+        : templateTheme::ink(*this, juce::Colour(0xff555b63)).withAlpha(0.58f));
     graphics.drawLine(centreX, top, centreX, bottom, 1.25f);
     graphics.setColour(accent.withAlpha(enabled ? 0.92f : 0.42f));
     graphics.drawLine(centreX, centreY, centreX, sliderPosition, 2.6f);
     graphics.setColour(enabled
-        ? knobTrackColour.withAlpha(0.90f)
-        : juce::Colour(0xff555b63).withAlpha(0.58f));
+        ? templateTheme::ink(*this, knobTrackColour).withAlpha(0.90f)
+        : templateTheme::ink(*this, juce::Colour(0xff555b63)).withAlpha(0.58f));
     graphics.drawLine(centreX - 4.0f, centreY,
                       centreX + 4.0f, centreY, 1.0f);
     graphics.setColour(accent);
@@ -2961,6 +3001,8 @@ void SimulantAudioProcessorEditor::LookAndFeel::drawToggleButton(
         button.getProperties().getWithDefault("snowflakeIcon", false));
     const bool listIcon = static_cast<bool>(
         button.getProperties().getWithDefault("listIcon", false));
+    const bool themeGearIcon = static_cast<bool>(
+        button.getProperties().getWithDefault("themeGearIcon", false));
     const int presetArrowDirection = static_cast<int>(
         button.getProperties().getWithDefault("presetArrowDirection", 0));
     const bool saveIcon = static_cast<bool>(
@@ -2986,45 +3028,45 @@ void SimulantAudioProcessorEditor::LookAndFeel::drawToggleButton(
     if (static_cast<bool>(button.getProperties().getWithDefault("compactRadioToggle", false)))
     {
         dca::compactRadio::draw(g, button, shouldDrawButtonAsHighlighted,
-                                shouldDrawButtonAsDown);
+                                shouldDrawButtonAsDown, [this](juce::Colour c) { return templateTheme::ink(*this,c); });
         return;
     }
-    auto activeColour = ledOnly ? juce::Colour(0xffff9363) : controlAccentColour;
+    auto activeColour = ledOnly ? templateTheme::ink(*this, juce::Colour(0xffff9363)) : templateTheme::ink(*this, controlAccentColour);
     const auto configuredColour = button.getProperties()
         .getWithDefault("activeColour", juce::var()).toString();
     if (configuredColour.isNotEmpty())
-        activeColour = juce::Colour::fromString(configuredColour);
+        activeColour = templateTheme::ink(*this, juce::Colour::fromString(configuredColour));
 
     if (shouldDrawButtonAsHighlighted)
         activeColour = activeColour.brighter(0.10f);
     if (shouldDrawButtonAsDown)
         activeColour = activeColour.darker(0.15f);
 
-    if (snowflakeIcon || listIcon || presetArrowDirection != 0
+    if (snowflakeIcon || listIcon || themeGearIcon || presetArrowDirection != 0
         || saveIcon || saveAsIcon || folderIcon || rangeLinkIcon
         || randomIcon || mixLockIcon || standardTextButton || midiIcon)
     {
         const auto buttonBounds = bounds.reduced(0.5f);
         if (! mixLockIcon)
         {
-            g.setColour(active && enabled ? (yellowActive ? juce::Colour(0xff47432c) : activeColour.darker(0.32f))
-                                         : juce::Colour(0xff242a30));
+            g.setColour(active && enabled ? (yellowActive ? templateTheme::ink(*this, juce::Colour(0xff47432c)) : activeColour.darker(0.32f))
+                                         : templateTheme::ink(*this, juce::Colour(0xff242a30)));
             g.fillRoundedRectangle(buttonBounds, 3.0f);
-            g.setColour(active && enabled ? (yellowActive ? knobIndicatorColour : activeColour.brighter(0.12f))
+            g.setColour(active && enabled ? (yellowActive ? templateTheme::ink(*this, knobIndicatorColour) : activeColour.brighter(0.12f))
                                          : (shouldDrawButtonAsHighlighted
-                                                ? knobLabelColour
-                                                : juce::Colour(0xff59616a)));
+                                                ? templateTheme::ink(*this, knobLabelColour)
+                                                : templateTheme::ink(*this, juce::Colour(0xff59616a))));
             g.drawRoundedRectangle(buttonBounds, 3.0f, 1.0f);
         }
 
         const auto iconColour = mixLockIcon
             ? (active && enabled ? activeColour
-                                 : juce::Colour(0xff69717b))
+                                 : templateTheme::ink(*this, juce::Colour(0xff69717b)))
             : presetArrowDirection != 0
-            ? knobIndicatorColour.withAlpha(enabled ? 0.9f : 0.2f)
+            ? templateTheme::ink(*this, knobIndicatorColour).withAlpha(enabled ? 0.9f : 0.2f)
             : (enabled
-                   ? (active ? (yellowActive ? knobIndicatorColour.brighter(0.12f) : juce::Colours::white) : knobValueColour)
-                   : knobLabelColour.darker(0.45f));
+                   ? (active ? (yellowActive ? templateTheme::ink(*this, knobIndicatorColour).brighter(0.12f) : juce::Colours::white) : templateTheme::ink(*this, knobValueColour))
+                   : templateTheme::ink(*this, knobLabelColour).darker(0.45f));
         g.setColour(iconColour);
         if (mixLockIcon)
         {
@@ -3035,13 +3077,13 @@ void SimulantAudioProcessorEditor::LookAndFeel::drawToggleButton(
                 .withCentre(centre.translated(0.0f, -2.0f));
             g.drawRoundedRectangle(shackle, 3.5f, 1.5f);
             g.fillRoundedRectangle(body, 1.5f);
-            g.setColour(juce::Colour(0xff242a30));
+            g.setColour(templateTheme::ink(*this, juce::Colour(0xff242a30)));
             g.fillEllipse(centre.x - 1.0f, centre.y + 1.0f,
                           2.0f, 2.0f);
         }
         else if (midiIcon)
         {
-            simulantfx::artwork::drawMidiLearnIcon(g, bounds, knobLabelColour);
+            simulantfx::artwork::drawMidiLearnIcon(g, bounds, templateTheme::ink(*this, knobLabelColour));
         }
         else if (randomIcon)
         {
@@ -3103,6 +3145,10 @@ void SimulantAudioProcessorEditor::LookAndFeel::drawToggleButton(
             }
             g.fillEllipse(centre.x - 1.25f, centre.y - 1.25f, 2.5f, 2.5f);
         }
+        else if (themeGearIcon)
+        {
+            templateTheme::drawGearIcon(g, bounds);
+        }
         else if (listIcon)
         {
             const float left = bounds.getX() + bounds.getWidth() * 0.26f;
@@ -3159,7 +3205,7 @@ void SimulantAudioProcessorEditor::LookAndFeel::drawToggleButton(
             g.drawRoundedRectangle(icon, 1.5f, 1.4f);
             g.fillRect(icon.getX() + 3.0f, icon.getY(),
                        icon.getWidth() - 6.0f, 5.0f);
-            g.setColour(juce::Colour(0xff242a30));
+            g.setColour(templateTheme::ink(*this, juce::Colour(0xff242a30)));
             g.fillRect(icon.getX() + 5.0f, icon.getY() + 1.0f,
                        icon.getWidth() - 9.0f, 3.0f);
             g.setColour(iconColour);
@@ -3216,23 +3262,23 @@ void SimulantAudioProcessorEditor::LookAndFeel::drawToggleButton(
         const auto disabledActiveColour = activeColour.darker(0.72f);
         if (embeddedStatusLed)
         {
-            g.setColour(juce::Colour(0xff20252b));
+            g.setColour(templateTheme::ink(*this, juce::Colour(0xff20252b)));
             g.fillEllipse(ledBounds);
         }
         g.setColour(enabled
-            ? (active ? activeColour : juce::Colour(0xff343940))
-            : (active ? disabledActiveColour : juce::Colour(0xff282c31)));
+            ? (active ? activeColour : templateTheme::ink(*this, juce::Colour(0xff343940)))
+            : (active ? disabledActiveColour : templateTheme::ink(*this, juce::Colour(0xff282c31))));
         g.fillEllipse(ledBounds.reduced(embeddedStatusLed ? 1.0f : 0.0f));
         g.setColour(enabled
-            ? (active ? activeColour.brighter(0.30f) : juce::Colour(0xff596069))
+            ? (active ? activeColour.brighter(0.30f) : templateTheme::ink(*this, juce::Colour(0xff596069)))
             : (active ? disabledActiveColour.brighter(0.12f)
-                      : juce::Colour(0xff41474e)));
+                      : templateTheme::ink(*this, juce::Colour(0xff41474e))));
         g.drawEllipse(ledBounds.reduced(embeddedStatusLed ? 1.0f : 0.0f), 1.0f);
         if (button.getButtonText().isNotEmpty())
         {
             g.setColour(enabled
-                ? (active ? juce::Colour(0xff17201b) : knobValueColour)
-                : knobValueColour.darker(0.45f));
+                ? (active ? templateTheme::ink(*this, juce::Colour(0xff17201b)) : templateTheme::ink(*this, knobValueColour))
+                : templateTheme::ink(*this, knobValueColour).darker(0.45f));
             g.setFont(juce::Font(juce::FontOptions(8.0f, juce::Font::bold)));
             g.drawText(button.getButtonText(), ledBounds.toNearestInt(),
                        juce::Justification::centred, false);
@@ -3242,9 +3288,9 @@ void SimulantAudioProcessorEditor::LookAndFeel::drawToggleButton(
 
     if (ledOnly)
     {
-        g.setColour(juce::Colour(0xff24282e));
+        g.setColour(templateTheme::ink(*this, juce::Colour(0xff24282e)));
         g.fillEllipse(ledBounds);
-        g.setColour(active ? activeColour : juce::Colour(0xff69717b));
+        g.setColour(active ? activeColour : templateTheme::ink(*this, juce::Colour(0xff69717b)));
         g.drawEllipse(ledBounds, 1.0f);
 
         const float iconRadius = diameter * 0.285f;
@@ -3262,14 +3308,14 @@ void SimulantAudioProcessorEditor::LookAndFeel::drawToggleButton(
         return;
     }
 
-    g.setColour(active ? activeColour : juce::Colour(0xff343940));
+    g.setColour(active ? activeColour : templateTheme::ink(*this, juce::Colour(0xff343940)));
     g.fillEllipse(ledBounds);
-    g.setColour(active ? activeColour.brighter(0.30f) : juce::Colour(0xff596069));
+    g.setColour(active ? activeColour.brighter(0.30f) : templateTheme::ink(*this, juce::Colour(0xff596069)));
     g.drawEllipse(ledBounds, 1.0f);
 
     g.setColour(button.isEnabled()
         ? button.findColour(juce::ToggleButton::textColourId)
-        : knobLabelColour.darker(0.35f));
+        : templateTheme::ink(*this, knobLabelColour).darker(0.35f));
     g.setFont(toggleFont);
     const int textX = juce::roundToInt(fixedLedCentreX >= 0.0f
         ? centre.x + diameter * 0.5f + 5.0f
@@ -3295,7 +3341,7 @@ void SimulantAudioProcessorEditor::LookAndFeel::drawPopupMenuItem(
 void SimulantAudioProcessorEditor::LookAndFeel::drawPopupMenuBackground(
     juce::Graphics& g, int width, int height)
 {
-    g.fillAll(juce::Colour(0xff14181d));
+    g.fillAll(templateTheme::ink(*this, juce::Colour(0xff14181d)));
     g.setColour(getPopupBorderColour());
     g.drawRect(0, 0, width, height, 2);
 }
@@ -3396,7 +3442,7 @@ public:
     {
         for (const auto& target : targets)
         {
-            const auto colour = target.armed ? juce::Colour(0xffffd46a) : juce::Colour(0xff69bfff);
+            const auto colour = target.armed ? templateTheme::ink(*this, juce::Colour(0xffffd46a)) : templateTheme::ink(*this, juce::Colour(0xff69bfff));
             g.setColour(colour.withAlpha(target.cc >= 0 || target.armed ? 1.0f : 0.7f));
             if (target.circle) g.drawEllipse(target.bounds, 1.5f);
             else g.drawRoundedRectangle(target.bounds, 2.0f, 1.3f);
@@ -3404,9 +3450,9 @@ public:
             {
                 const auto badge = juce::Rectangle<float>(22.0f, 12.0f).withCentre(
                     { target.bounds.getCentreX(), target.bounds.getBottom() - 3.0f });
-                g.setColour(juce::Colour(0xff316b9f));
+                g.setColour(templateTheme::ink(*this, juce::Colour(0xff316b9f)));
                 g.fillRoundedRectangle(badge, 3.0f);
-                g.setColour(juce::Colour(0xffa8d8ff));
+                g.setColour(templateTheme::ink(*this, juce::Colour(0xffa8d8ff)));
                 g.drawRoundedRectangle(badge, 3.0f, 0.8f);
                 g.setColour(juce::Colours::white);
                 g.setFont(juce::FontOptions(9.0f, juce::Font::bold));
@@ -3507,8 +3553,10 @@ SimulantAudioProcessorEditor::SimulantAudioProcessorEditor(SimulantAudioProcesso
     backgroundImage = decodeSoftwareArtwork(
         BinaryData::background_jpg, static_cast<size_t>(BinaryData::background_jpgSize));
 #endif
-    lookAndFeel.setPopupBorderColourProvider([this] { return simulantAccentColour; });
-    zoomLookAndFeel.setPopupBorderColourProvider([this] { return simulantAccentColour; });
+    lookAndFeel.setThemePalette(processor.componentPalette());
+    zoomLookAndFeel.setThemePalette(processor.componentPalette());
+    lookAndFeel.setPopupBorderColourProvider([this] { return themeAccent(); });
+    zoomLookAndFeel.setPopupBorderColourProvider([this] { return themeAccent(); });
     setLookAndFeel(&lookAndFeel);
     addAndMakeVisible(content);
     content.addMouseListener(this, true);
@@ -3540,7 +3588,7 @@ SimulantAudioProcessorEditor::SimulantAudioProcessorEditor(SimulantAudioProcesso
     outputDial->slider.setDoubleClickReturnValue(true, 0.0);
     themeDial = addDial(
         "", "THEME",
-        "Blend artwork, charcoal and effect colour; midpoint is charcoal.",
+        "Blend artwork, the panel gradient and effect colour.",
         false);
     themeDial->label.setJustificationType(juce::Justification::centred);
     themeDial->slider.setRange(0.0, 100.0, 0.1);
@@ -3556,10 +3604,26 @@ SimulantAudioProcessorEditor::SimulantAudioProcessorEditor(SimulantAudioProcesso
     themeDial->slider.onValueChange = [this]
     {
         information.setText(
-            "THEME | Blend artwork, charcoal and effect colour; midpoint is charcoal.",
+            "THEME | Blend artwork, the panel gradient and effect colour.",
             juce::dontSendNotification);
         repaint();
+        if (sequencerPanel != nullptr) sequencerPanel->repaint();
     };
+
+    componentThemeEditor = std::make_unique<templateTheme::ComponentThemeEditor>(*this,
+        processor.componentPalette(), processor.componentThemeFile(), processor.componentThemeSettings(),
+        [this] { refreshComponentTheme(); },
+        [this](const juce::String& message) { information.setText(message, juce::dontSendNotification); },
+        [this](bool visible) { componentThemeButton.setToggleState(visible, juce::dontSendNotification); });
+    componentThemeButton.setName("Theme Editor");
+    componentThemeButton.setTooltip("Customise and share the component colour palette");
+    componentThemeButton.setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    componentThemeButton.getProperties().set("themeGearIcon", true);
+    componentThemeButton.getProperties().set("yellowActive", true);
+    componentThemeButton.getProperties().set("activeColour", presetAccentColour.toString());
+    componentThemeButton.setClickingTogglesState(false);
+    componentThemeButton.onClick = [this] { componentThemeEditor->show(!componentThemeEditor->isVisible()); };
+    content.addAndMakeVisible(componentThemeButton);
 
     browserMixDial = addDial(
         "mix", "MIX",
@@ -4362,6 +4426,7 @@ SimulantAudioProcessorEditor::SimulantAudioProcessorEditor(SimulantAudioProcesso
     updateSequencerTargetHighlights();
     updatePresetNavigationDisplay();
     updatePresetBrowserVisibility();
+    refreshComponentTheme();
     setResizable(true, true);
     updateZoomLimits();
     const float scale = static_cast<float>(processor.getInstanceZoom()) * 0.01f;
@@ -4378,6 +4443,7 @@ SimulantAudioProcessorEditor::~SimulantAudioProcessorEditor()
 {
     closingEditor = true;
     stopTimer();
+    componentThemeEditor.reset();
     processor.requestDynamicsDisplay(false);
     processor.requestMediaDisplay(-1);
     juce::PopupMenu::dismissAllActiveMenus();
@@ -4579,19 +4645,79 @@ bool SimulantAudioProcessorEditor::restoreDialFromSavedState(Dial& dial)
     return true;
 }
 
+void SimulantAudioProcessorEditor::refreshComponentTheme()
+{
+    const auto& palette = processor.componentPalette();
+    lookAndFeel.setThemePalette(palette);
+    zoomLookAndFeel.setThemePalette(palette);
+    if (sequencerPanel != nullptr) sequencerPanel->refreshComponentTheme(palette);
+    const auto apply = [&](const auto& self, juce::Component& component) -> void
+    {
+        const auto update = [&](int id)
+        {
+            if (!component.isColourSpecified(id)) return;
+            const juce::Identifier key("themeFactory_" + juce::String(id));
+            auto& properties = component.getProperties();
+            if (!properties.contains(key)) properties.set(key, component.findColour(id).toString());
+            const auto base = juce::Colour::fromString(properties[key].toString());
+            component.setColour(id,templateTheme::mapColour(palette,base));
+        };
+        if (auto* label = dynamic_cast<ParameterDragLabel*>(&component)) label->refreshThemeColour();
+        else if (dynamic_cast<juce::Label*>(&component) != nullptr)
+        {
+            update(juce::Label::textColourId); update(juce::Label::backgroundColourId); update(juce::Label::outlineColourId);
+        }
+        if (dynamic_cast<juce::Slider*>(&component) != nullptr)
+        {
+            update(juce::Slider::textBoxTextColourId); update(juce::Slider::textBoxBackgroundColourId); update(juce::Slider::textBoxOutlineColourId);
+        }
+        else if (dynamic_cast<juce::ComboBox*>(&component) != nullptr)
+        {
+            update(juce::ComboBox::backgroundColourId); update(juce::ComboBox::textColourId);
+            update(juce::ComboBox::outlineColourId); update(juce::ComboBox::arrowColourId);
+        }
+        else
+        {
+            if (dynamic_cast<juce::ToggleButton*>(&component) != nullptr) update(juce::ToggleButton::textColourId);
+            if (dynamic_cast<juce::ListBox*>(&component) != nullptr)
+            { update(juce::ListBox::backgroundColourId); update(juce::ListBox::outlineColourId); }
+            else if (dynamic_cast<juce::TreeView*>(&component) != nullptr)
+            { update(juce::TreeView::backgroundColourId); update(juce::TreeView::linesColourId); }
+            else
+                for (int i=0;i<component.getNumChildComponents();++i) self(self,*component.getChildComponent(i));
+        }
+        component.repaint();
+    };
+    apply(apply,content);
+    updateSequencerTargetHighlights();
+    repaint();
+}
+
+juce::Colour SimulantAudioProcessorEditor::themeAccent() const
+{
+    return templateTheme::colour(processor.componentPalette(), templateTheme::effectAccent);
+}
+
+juce::Colour SimulantAudioProcessorEditor::colourBarColour() const
+{
+    return templateTheme::colour(processor.componentPalette(), templateTheme::effectTop);
+}
+
 void SimulantAudioProcessorEditor::paintPanelSurround(
     juce::Graphics& g, juce::Rectangle<float> area, float globalY) const
 {
     const float theme = themeDial != nullptr
         ? juce::jlimit(0.0f, 1.0f, static_cast<float>(themeDial->slider.getValue() * 0.01))
         : 0.5f;
-    const auto charcoal = juce::Colour(0xff24292f);
+    const auto& palette = processor.componentPalette();
+    const auto top = templateTheme::colour(palette, templateTheme::surroundTop);
+    const auto bottom = templateTheme::colour(palette, templateTheme::surroundBottom);
     const float amount = juce::jmax(0.0f, 2.0f * theme - 1.0f);
     // One gradient in expanded-editor coordinates. The sequencer passes its
     // global origin; the editor itself passes zero. The gap stays unpainted.
     g.setGradientFill(juce::ColourGradient(
-        charcoal.interpolatedWith(simulantGradientTop, amount), 0.0f, 52.0f - globalY,
-        charcoal.interpolatedWith(simulantGradientBottom, amount), 0.0f,
+        top.interpolatedWith(colourBarColour(), amount), 0.0f, 52.0f - globalY,
+        bottom.interpolatedWith(templateTheme::colour(palette, templateTheme::effectBottom), amount), 0.0f,
         static_cast<float>(expandedDesignHeight - 8) - globalY, false));
     g.fillRoundedRectangle(area, 12.0f);
     if (theme < 0.5f && backgroundImage.isValid())
@@ -5184,6 +5310,7 @@ void SimulantAudioProcessorEditor::confirmDeletePreset(const juce::File& file)
         || ! file.isAChildOf(root))
         return;
 
+    if (componentThemeEditor != nullptr) componentThemeEditor->setExternalDialogActive(true);
     presetDeleteWindow = std::make_unique<juce::AlertWindow>(
         "Delete Preset?",
         "Are you sure you want to delete the preset '" + file.getFileNameWithoutExtension()
@@ -5255,6 +5382,7 @@ void SimulantAudioProcessorEditor::showCreatePresetFolderDialog(
         || (parentFolder != root && ! parentFolder.isAChildOf(root)))
         return;
 
+    if (componentThemeEditor != nullptr) componentThemeEditor->setExternalDialogActive(true);
     presetFolderNameWindow = std::make_unique<juce::AlertWindow>(
         "New Preset Folder",
         "Enter a name for the new folder inside "
@@ -5332,6 +5460,7 @@ void SimulantAudioProcessorEditor::showCreatePresetFolderDialog(
 void SimulantAudioProcessorEditor::confirmDeletePresetFolder(
     const juce::File& folder)
 {
+    if (folderDeleteDialogActive) return;
     const auto root = SimulantAudioProcessor::getPresetsDirectory();
     if (! folder.isDirectory() || folder == root
         || ! folder.isAChildOf(root))
@@ -5346,6 +5475,8 @@ void SimulantAudioProcessorEditor::confirmDeletePresetFolder(
             + "'?\n\nThis moves it to the system Recycle Bin or Trash.";
     const auto safeThis = juce::Component::SafePointer<
         SimulantAudioProcessorEditor>(this);
+    folderDeleteDialogActive = true;
+    if (componentThemeEditor != nullptr) componentThemeEditor->setExternalDialogActive(true);
     juce::AlertWindow::showOkCancelBox(
         juce::AlertWindow::WarningIcon,
         "Delete Preset Folder", message,
@@ -5354,7 +5485,10 @@ void SimulantAudioProcessorEditor::confirmDeletePresetFolder(
             [safeThis, folder](int result)
             {
                 auto* editor = safeThis.getComponent();
-                if (editor == nullptr || result != 1)
+                if (editor == nullptr || editor->closingEditor)
+                    return;
+                editor->folderDeleteDialogActive = false;
+                if (result != 1)
                     return;
 
                 const bool containedCurrentPreset =
@@ -5592,7 +5726,7 @@ void SimulantAudioProcessorEditor::showPresetQuickMenu()
     const auto safeThis = juce::Component::SafePointer<
         SimulantAudioProcessorEditor>(this);
     auto quickList = std::make_unique<PresetPopupList>(
-        files, currentPresetFile,
+        files, currentPresetFile, processor.componentPalette(),
         [safeThis](const juce::File& file)
         {
             if (auto* editor = safeThis.getComponent())
@@ -5635,7 +5769,7 @@ void SimulantAudioProcessorEditor::paintListBoxItem(
                              && column == selectedPresetBrowserColumn;
         if (isSelected)
         {
-            g.setColour(presetAccentColour.withAlpha(0.30f));
+            g.setColour(templateTheme::ink(*this, presetAccentColour).withAlpha(0.30f));
             g.fillRoundedRectangle(static_cast<float>(cellX + 2), 1.0f,
                                    static_cast<float>(cellWidth - 4),
                                    static_cast<float>(height - 2), 3.0f);
@@ -5643,12 +5777,12 @@ void SimulantAudioProcessorEditor::paintListBoxItem(
 
         const bool isCurrent = file == currentPresetFile;
         const bool isFavourite = isPresetFavourite(file);
-        g.setColour(isFavourite ? knobIndicatorColour
-                                : knobLabelColour.darker(0.25f));
+        g.setColour(isFavourite ? templateTheme::ink(*this, knobIndicatorColour)
+                                : templateTheme::ink(*this, knobLabelColour).darker(0.25f));
         g.fillPath(makeStarPath({ static_cast<float>(cellX + 7),
                                  static_cast<float>(height) * 0.5f - 5.0f,
                                  10.0f, 10.0f }));
-        g.setColour(isCurrent ? knobIndicatorColour : knobValueColour);
+        g.setColour(isCurrent ? templateTheme::ink(*this, knobIndicatorColour) : templateTheme::ink(*this, knobValueColour));
         g.setFont(juce::Font(juce::FontOptions(
             11.0f, isCurrent ? juce::Font::bold : juce::Font::plain)));
         g.drawFittedText(file.getFileNameWithoutExtension(), cellX + 24, 0,
@@ -5656,7 +5790,7 @@ void SimulantAudioProcessorEditor::paintListBoxItem(
                          juce::Justification::centredLeft, 1);
         if (isCurrent)
         {
-            g.setColour(knobIndicatorColour);
+            g.setColour(templateTheme::ink(*this, knobIndicatorColour));
             g.fillEllipse(static_cast<float>(cellX + cellWidth - 18),
                           static_cast<float>(height) * 0.5f - 3.0f,
                           6.0f, 6.0f);
@@ -5788,6 +5922,7 @@ void SimulantAudioProcessorEditor::requestPresetSave(const juce::File& file, boo
         return;
     }
 
+    if (componentThemeEditor != nullptr) componentThemeEditor->setExternalDialogActive(true);
     presetOverwriteWindow = std::make_unique<juce::AlertWindow>(
         "Overwrite Preset?",
         "Are you sure you want to overwrite the preset '" + file.getFileNameWithoutExtension()
@@ -5858,6 +5993,7 @@ void SimulantAudioProcessorEditor::writePresetFile(const juce::File& file, bool 
 
 void SimulantAudioProcessorEditor::showPresetSaveAs()
 {
+    if (presetChooserActive) return;
     const auto root = SimulantAudioProcessor::getPresetsDirectory();
     root.createDirectory();
     auto destinationFolder = selectedPresetFolder;
@@ -5871,6 +6007,8 @@ void SimulantAudioProcessorEditor::showPresetSaveAs()
         : currentPresetFile.getFileNameWithoutExtension();
     const auto suggestedFile = destinationFolder.getChildFile(
         suggestedName + presetFileExtension);
+    presetChooserActive = true;
+    if (componentThemeEditor != nullptr) componentThemeEditor->setExternalDialogActive(true);
     presetFileChooser = std::make_unique<juce::FileChooser>(
         "Save Simulant Preset As", suggestedFile,
         "*" + juce::String(presetFileExtension), true, false, this);
@@ -5881,29 +6019,34 @@ void SimulantAudioProcessorEditor::showPresetSaveAs()
             | juce::FileBrowserComponent::canSelectFiles,
         [safeThis](const juce::FileChooser& chooser)
         {
-            auto* editor = safeThis.getComponent();
-            if (editor == nullptr)
-                return;
-
-            auto file = chooser.getResult();
-            if (file == juce::File())
-                return;
-            if (! file.hasFileExtension(presetFileExtension))
-                file = file.withFileExtension(presetFileExtension);
-
-            const auto rootDirectory =
-                SimulantAudioProcessor::getPresetsDirectory();
-            const auto parentDirectory = file.getParentDirectory();
-            if (parentDirectory != rootDirectory
-                && ! parentDirectory.isAChildOf(rootDirectory))
+            const auto chosenFile = chooser.getResult();
+            juce::MessageManager::callAsync([safeThis, chosenFile]() mutable
             {
-                editor->information.setText(
-                    "PRESET SAVE FAILED | Presets must be saved inside the Simulant Presets folder.",
-                    juce::dontSendNotification);
-                return;
-            }
+                auto* editor = safeThis.getComponent();
+                if (editor == nullptr || editor->closingEditor)
+                    return;
+                editor->presetChooserActive = false;
+                editor->presetFileChooser.reset();
+                auto file = chosenFile;
+                if (file == juce::File())
+                    return;
+                if (! file.hasFileExtension(presetFileExtension))
+                    file = file.withFileExtension(presetFileExtension);
 
-            editor->requestPresetSave(file, true);
+                const auto rootDirectory =
+                    SimulantAudioProcessor::getPresetsDirectory();
+                const auto parentDirectory = file.getParentDirectory();
+                if (parentDirectory != rootDirectory
+                    && ! parentDirectory.isAChildOf(rootDirectory))
+                {
+                    editor->information.setText(
+                        "PRESET SAVE FAILED | Presets must be saved inside the Simulant Presets folder.",
+                        juce::dontSendNotification);
+                    return;
+                }
+
+                editor->requestPresetSave(file, true);
+            });
         });
 }
 
@@ -5913,22 +6056,22 @@ void SimulantAudioProcessorEditor::paintVinylHeader(juce::Graphics& g) const
     const auto d = v::unpackDisplay(processor.getVinylDisplayWord());
     const auto active = d.mode != v::DisplayMode::off;
     const auto locked = d.mode == v::DisplayMode::locked || d.mode == v::DisplayMode::releasing;
-    const auto themeAccent = simulantAccentColour;
-    const auto skipAccent = juce::Colour(0xffb78cff);
-    const auto scratchAccent = juce::Colour(0xffd17b5b);
-    const auto dustAccent = tempoSyncLedColour;
+    const auto themeAccent = this->themeAccent();
+    const auto skipAccent = templateTheme::ink(lookAndFeel, juce::Colour(0xffb78cff));
+    const auto scratchAccent = templateTheme::ink(lookAndFeel, juce::Colour(0xffd17b5b));
+    const auto dustAccent = templateTheme::ink(lookAndFeel, tempoSyncLedColour);
     const auto statusColour = skipAccent.withAlpha(active ? 1.0f : .35f);
     const auto positionColour = themeAccent.withAlpha(active ? 1.0f : .35f);
-    const auto base = juce::Colour(0xff171b20);
+    const auto base = templateTheme::colour(processor.componentPalette(), templateTheme::mainPanelBackground);
     g.setColour(base);
     g.fillRoundedRectangle(310.0f, 5.0f, 314.0f, 43.0f, 5.0f);
-    g.setColour(knobTrackColour);
+    g.setColour(templateTheme::ink(lookAndFeel, knobTrackColour));
     g.drawRoundedRectangle(310.0f, 5.0f, 314.0f, 43.0f, 5.0f, 1.0f);
     constexpr float cx = 332.0f, cy = 26.5f, radius = 16.0f;
     constexpr float tau = juce::MathConstants<float>::twoPi;
-    g.setColour(juce::Colour(0xff30353b));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xff30353b)));
     g.fillEllipse(cx - radius, cy - radius, radius * 2, radius * 2);
-    g.setColour(knobTrackColour);
+    g.setColour(templateTheme::ink(lookAndFeel, knobTrackColour));
     for (float r : { 7.0f, 10.0f, 13.0f, 16.0f })
         g.drawEllipse(cx - r, cy - r, r * 2, r * 2, .7f);
     if (d.span > 0.0f)
@@ -5952,10 +6095,10 @@ void SimulantAudioProcessorEditor::paintVinylHeader(juce::Graphics& g) const
     // One revolution, with the actual DSP replay window and position.
     constexpr float x = 356.0f, w = 186.0f;
     g.setFont(juce::FontOptions(10.0f));
-    g.setColour(juce::Colours::lightgrey.withAlpha(active ? .9f : .4f));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colours::lightgrey).withAlpha(active ? .9f : .4f));
     g.drawText("GROOVE", 356, 6, 74, 12, juce::Justification::centredLeft);
     g.drawText(locked ? "LOCKED GROOVE" : "RETRACE WINDOW", 430, 6, 112, 12, juce::Justification::centredRight);
-    g.setColour(juce::Colour(0xff30353b));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xff30353b)));
     g.fillRoundedRectangle(x, 20.0f, w, 9.0f, 2.0f);
     if (d.span > 0.0f)
     {
@@ -5965,7 +6108,7 @@ void SimulantAudioProcessorEditor::paintVinylHeader(juce::Graphics& g) const
     }
     g.setColour(positionColour);
     g.drawLine(x + w * d.phase, 18.0f, x + w * d.phase, 31.0f, 1.5f);
-    g.setColour(juce::Colours::lightgrey.withAlpha(.65f));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colours::lightgrey).withAlpha(.65f));
     g.drawText("ONE REVOLUTION", 356, 32, 186, 12, juce::Justification::centred);
     const char* status = "Normal";
     switch (d.mode)
@@ -5981,7 +6124,7 @@ void SimulantAudioProcessorEditor::paintVinylHeader(juce::Graphics& g) const
     g.setColour(statusColour);
     g.drawText(status, 546, 8, 74, 16, juce::Justification::centred);
     g.setFont(juce::FontOptions(10.0f));
-    g.setColour(juce::Colours::lightgrey.withAlpha(active ? .8f : .4f));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colours::lightgrey).withAlpha(active ? .8f : .4f));
     g.drawText(juce::String(juce::roundToInt(d.amount * 100.0f)) + "% replay",
                546, 26, 74, 15, juce::Justification::centred);
 }
@@ -5989,19 +6132,19 @@ void SimulantAudioProcessorEditor::paintVinylHeader(juce::Graphics& g) const
 void SimulantAudioProcessorEditor::paintDynamicsHeader(juce::Graphics& g) const
 {
     using namespace simulantfx::dynamics::display;
-    const auto inputColour = juce::Colour(0xff69717b);
-    const auto outputColour = tempoSyncLedColour;
-    const auto grColour = linkLedColour;
-    const auto ceilingColour = juce::Colour(0xffd95757);
-    g.setColour(juce::Colour(0xff171b20));
+    const auto inputColour = templateTheme::ink(lookAndFeel, juce::Colour(0xff69717b));
+    const auto outputColour = templateTheme::ink(lookAndFeel, tempoSyncLedColour);
+    const auto grColour = templateTheme::ink(lookAndFeel, linkLedColour);
+    const auto ceilingColour = templateTheme::ink(lookAndFeel, juce::Colour(0xffd95757));
+    g.setColour(templateTheme::colour(processor.componentPalette(), templateTheme::mainPanelBackground));
     g.fillRoundedRectangle(310.0f, 5.0f, 314.0f, 43.0f, 5.0f);
-    g.setColour(knobTrackColour);
+    g.setColour(templateTheme::ink(lookAndFeel, knobTrackColour));
     g.drawRoundedRectangle(310.0f, 5.0f, 314.0f, 43.0f, 5.0f, 1.0f);
     constexpr float x=375.0f, w=188.0f, top=8.0f, bottom=45.0f;
     constexpr float centre=(top+bottom)*0.5f, radius=(bottom-top)*0.5f;
     constexpr float dx=w/static_cast<float>(frameCount);
     const auto amplitude = [radius](float peak) noexcept { return radius*std::sqrt(std::clamp(peak/peakScale,0.0f,1.0f)); };
-    g.setColour(knobTrackColour);
+    g.setColour(templateTheme::ink(lookAndFeel, knobTrackColour));
     g.drawHorizontalLine(static_cast<int>(centre), x, x+w);
     g.drawVerticalLine(370, 9.0f, 44.0f);
     g.drawVerticalLine(568, 9.0f, 44.0f);
@@ -6033,11 +6176,11 @@ void SimulantAudioProcessorEditor::paintDynamicsHeader(juce::Graphics& g) const
         }
         else g.strokePath(reductionTrace, juce::PathStrokeType(1.3f));
     }
-    const auto legend = [&g](int rowY, const juce::String& text, juce::Colour colour)
+    const auto legend = [this, &g](int rowY, const juce::String& text, juce::Colour colour)
     {
         g.setColour(colour);
         g.fillRect(316, rowY+4, 7, 3);
-        g.setColour(knobValueColour);
+        g.setColour(templateTheme::ink(lookAndFeel, knobValueColour));
         g.setFont(juce::FontOptions(10.0f, juce::Font::bold));
         g.drawText(text,328,rowY,39,10,juce::Justification::centredLeft);
     };
@@ -6045,7 +6188,7 @@ void SimulantAudioProcessorEditor::paintDynamicsHeader(juce::Graphics& g) const
     legend(17,"OUT",outputColour);
     legend(27,"GR",grColour);
     legend(37,"CEIL",ceilingColour);
-    g.setColour(juce::Colour(0xffc7ced7));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xffc7ced7)));
     g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
     g.drawText("GR",571,6,49,13,juce::Justification::centred);
     g.setColour(grColour);
@@ -6053,7 +6196,7 @@ void SimulantAudioProcessorEditor::paintDynamicsHeader(juce::Graphics& g) const
     const auto value = count != 0 ? dynamicsDisplay.frames[count-1].reduction : 0.0f;
     const juce::String readout = count == 0 ? juce::String("--") : juce::String(value>0.0f?-value:0.0f,1);
     g.drawText(readout,571,18,49,17,juce::Justification::centred);
-    g.setColour(knobLabelColour);
+    g.setColour(templateTheme::ink(lookAndFeel, knobLabelColour));
     g.setFont(juce::FontOptions(9.0f));
     g.drawText("dB",571,35,49,10,juce::Justification::centred);
 }
@@ -6083,15 +6226,15 @@ void SimulantAudioProcessorEditor::paintSpaceHeader(juce::Graphics& g) const
     const float springPct = media::mix(springVal != nullptr ? springVal->load() : 0.0f, 100.0f, responseProfile.spring);
     const float grainPct = media::mix(grainVal != nullptr ? grainVal->load() : 0.0f, 100.0f, responseProfile.grain);
 
-    const auto preColour = juce::Colour(0xff9aa2ad);
-    const auto earlyColour = spaceEarlyColour;
-    const auto tailColour = juce::Colour(0xff55c96b);
-    const auto springColour = juce::Colour(0xffd95757);
-    const auto separatorColour = juce::Colour(0xff41464e);
-    const auto base = juce::Colour(0xff171b20);
+    const auto preColour = templateTheme::ink(lookAndFeel, juce::Colour(0xff9aa2ad));
+    const auto earlyColour = templateTheme::ink(lookAndFeel, spaceEarlyColour);
+    const auto tailColour = templateTheme::ink(lookAndFeel, juce::Colour(0xff55c96b));
+    const auto springColour = templateTheme::ink(lookAndFeel, juce::Colour(0xffd95757));
+    const auto separatorColour = templateTheme::ink(lookAndFeel, juce::Colour(0xff41464e));
+    const auto base = templateTheme::colour(processor.componentPalette(), templateTheme::mainPanelBackground);
     g.setColour(base);
     g.fillRoundedRectangle(310.0f, 5.0f, 314.0f, 43.0f, 5.0f);
-    g.setColour(knobTrackColour);
+    g.setColour(templateTheme::ink(lookAndFeel, knobTrackColour));
     g.drawRoundedRectangle(310.0f, 5.0f, 314.0f, 43.0f, 5.0f, 1.0f);
 
     constexpr int leftSepX = 370;
@@ -6107,7 +6250,7 @@ void SimulantAudioProcessorEditor::paintSpaceHeader(juce::Graphics& g) const
     {
         g.setColour(item.colour);
         g.fillRect(318.0f, static_cast<float>(item.y), 6.0f, 2.0f);
-        g.setColour(juce::Colour(0xffc7ced7));
+        g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xffc7ced7)));
         g.drawText(item.text, 328, item.y - 4, 39, 10, juce::Justification::centredLeft);
     }
 
@@ -6116,9 +6259,9 @@ void SimulantAudioProcessorEditor::paintSpaceHeader(juce::Graphics& g) const
     const float y = 9.0f;
     const float h = 35.0f;
     const float centre = y + h * 0.5f;
-    g.setColour(juce::Colour(0xff0f1318));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xff0f1318)));
     g.fillRoundedRectangle(x, y, w, h, 2.0f);
-    g.setColour(juce::Colour(0xff343940));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xff343940)));
     g.drawRoundedRectangle(x, y, w, h, 2.0f, 0.8f);
 
     const float preNorm = juce::jlimit(0.0f, 1.0f, preMs / 200.0f);
@@ -6181,16 +6324,16 @@ void SimulantAudioProcessorEditor::paintSpaceHeader(juce::Graphics& g) const
         g.strokePath(springPath, juce::PathStrokeType(1.25f));
     }
 
-    g.setColour(juce::Colour(0xff6f7782).withAlpha(0.45f));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xff6f7782)).withAlpha(0.45f));
     g.drawHorizontalLine(juce::roundToInt(centre), x, x + w);
 
-    g.setColour(juce::Colour(0xffc7ced7));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xffc7ced7)));
     g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
     g.drawText("DECAY", 571, 6, 50, 13, juce::Justification::centred);
-    g.setColour(linkLedColour);
+    g.setColour(templateTheme::ink(lookAndFeel, linkLedColour));
     g.setFont(juce::FontOptions(16.0f, juce::Font::bold));
     g.drawText(juce::String(decaySeconds, 1), 574, 18, 44, 14, juce::Justification::centred);
-    g.setColour(juce::Colour(0xff8d949e));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xff8d949e)));
     g.setFont(juce::FontOptions(9.0f, juce::Font::bold));
     g.drawText("s", 574, 32, 44, 9, juce::Justification::centred);
 }
@@ -6220,13 +6363,13 @@ void SimulantAudioProcessorEditor::paintEchoHeader(juce::Graphics& g) const
         ? juce::String(e::divisionNames[static_cast<std::size_t>(juce::jlimit(0, 8, juce::roundToInt(value(e::parameters[e::division]))))])
         : juce::String(juce::roundToInt(baseMs)) + " ms";
 
-    const auto head1 = juce::Colour(0xff65cbb9);
-    const auto head2 = juce::Colour(0xff55c96b);
-    const auto head3 = juce::Colour(0xff9b79d1);
-    const auto separatorColour = juce::Colour(0xff41464e);
-    g.setColour(juce::Colour(0xff171b20));
+    const auto head1 = templateTheme::ink(lookAndFeel, juce::Colour(0xff65cbb9));
+    const auto head2 = templateTheme::ink(lookAndFeel, juce::Colour(0xff55c96b));
+    const auto head3 = templateTheme::ink(lookAndFeel, juce::Colour(0xff9b79d1));
+    const auto separatorColour = templateTheme::ink(lookAndFeel, juce::Colour(0xff41464e));
+    g.setColour(templateTheme::colour(processor.componentPalette(), templateTheme::mainPanelBackground));
     g.fillRoundedRectangle(310.0f, 5.0f, 314.0f, 43.0f, 5.0f);
-    g.setColour(knobTrackColour);
+    g.setColour(templateTheme::ink(lookAndFeel, knobTrackColour));
     g.drawRoundedRectangle(310.0f, 5.0f, 314.0f, 43.0f, 5.0f, 1.0f);
     constexpr int leftSepX = 370;
     constexpr int rightSepX = 568;
@@ -6235,13 +6378,13 @@ void SimulantAudioProcessorEditor::paintEchoHeader(juce::Graphics& g) const
     g.drawVerticalLine(rightSepX, 9.0f, 44.0f);
 
     struct LegendItem { const char* text; juce::Colour colour; int y; };
-    const LegendItem items[] { { "H1", head1, 11 }, { "H2", head2, 20 }, { "H3", head3, 29 }, { "FB", juce::Colour(0xffd95757), 38 } };
+    const LegendItem items[] { { "H1", head1, 11 }, { "H2", head2, 20 }, { "H3", head3, 29 }, { "FB", templateTheme::ink(lookAndFeel, juce::Colour(0xffd95757)), 38 } };
     g.setFont(juce::FontOptions(10.0f, juce::Font::bold));
     for (const auto& item : items)
     {
         g.setColour(item.colour);
         g.fillRect(318.0f, static_cast<float>(item.y), 6.0f, 2.0f);
-        g.setColour(juce::Colour(0xffc7ced7));
+        g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xffc7ced7)));
         g.drawText(item.text, 328, item.y - 4, 39, 10, juce::Justification::centredLeft);
     }
 
@@ -6250,11 +6393,11 @@ void SimulantAudioProcessorEditor::paintEchoHeader(juce::Graphics& g) const
     const float y = 9.0f;
     const float h = 35.0f;
     const float centre = y + h * 0.5f;
-    g.setColour(juce::Colour(0xff0f1318));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xff0f1318)));
     g.fillRoundedRectangle(x, y, w, h, 2.0f);
-    g.setColour(juce::Colour(0xff343940));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xff343940)));
     g.drawRoundedRectangle(x, y, w, h, 2.0f, 0.8f);
-    g.setColour(juce::Colour(0xff6f7782).withAlpha(0.35f));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xff6f7782)).withAlpha(0.35f));
     g.drawHorizontalLine(juce::roundToInt(centre), x, x + w);
 
     const float intervals[] { 1.0f, juce::jmax(0.08f, 1.0f - 0.32f * spacing), juce::jmax(0.05f, 1.0f - 0.64f * spacing) };
@@ -6274,7 +6417,7 @@ void SimulantAudioProcessorEditor::paintEchoHeader(juce::Graphics& g) const
         }
     }
     // feedback path
-    g.setColour(juce::Colour(0xffd95757).withAlpha(0.55f + 0.35f * feedback));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xffd95757)).withAlpha(0.55f + 0.35f * feedback));
     juce::Path fb;
     fb.startNewSubPath(x + w * 0.90f, centre + h * 0.28f);
     fb.quadraticTo(x + w * 0.65f, centre + h * 0.42f, x + w * 0.18f, centre + h * 0.24f);
@@ -6291,17 +6434,17 @@ void SimulantAudioProcessorEditor::paintEchoHeader(juce::Graphics& g) const
             const float py = centre - h * 0.30f - std::sin(t * juce::MathConstants<float>::twoPi * (3.0f + 3.0f * flutter)) * (2.0f + 4.0f * instability);
             if (i == 0) mod.startNewSubPath(px, py); else mod.lineTo(px, py);
         }
-        g.setColour(juce::Colour(0xff8d949e).withAlpha(0.30f + 0.35f * instability));
+        g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xff8d949e)).withAlpha(0.30f + 0.35f * instability));
         g.strokePath(mod, juce::PathStrokeType(1.0f));
     }
 
-    g.setColour(juce::Colour(0xffc7ced7));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xffc7ced7)));
     g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
     g.drawText(sync ? "DIV" : "TIME", 571, 6, 50, 13, juce::Justification::centred);
-    g.setColour(juce::Colour(0xffffad42));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xffffad42)));
     g.setFont(juce::FontOptions(sync ? 12.5f : 13.0f, juce::Font::bold));
     g.drawText(timeText, 570, 19, 52, 12, juce::Justification::centred);
-    g.setColour(juce::Colour(0xff8d949e));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xff8d949e)));
     g.setFont(juce::FontOptions(9.0f, juce::Font::bold));
     g.drawText(sync ? "SYNC" : "FREE", 574, 33, 44, 8, juce::Justification::centred);
 }
@@ -6327,14 +6470,14 @@ void SimulantAudioProcessorEditor::paintPlaybackHeader(juce::Graphics& g) const
     const float speed = juce::jlimit(-2.0f, 2.0f, value(p::parameters[p::speed]) / 100.0f);
     const float pitch = juce::jlimit(-12.0f, 12.0f, value(p::parameters[p::pitch]));
 
-    const auto srcColour = juce::Colour(0xff9aa2ad);
-    const auto zoneColour = juce::Colour(0xffffad42);
-    const auto headColour = tempoSyncLedColour;
-    const auto fadeColour = juce::Colour(0xffd95757);
-    const auto separatorColour = juce::Colour(0xff41464e);
-    g.setColour(juce::Colour(0xff171b20));
+    const auto srcColour = templateTheme::ink(lookAndFeel, juce::Colour(0xff9aa2ad));
+    const auto zoneColour = templateTheme::ink(lookAndFeel, juce::Colour(0xffffad42));
+    const auto headColour = templateTheme::ink(lookAndFeel, tempoSyncLedColour);
+    const auto fadeColour = templateTheme::ink(lookAndFeel, juce::Colour(0xffd95757));
+    const auto separatorColour = templateTheme::ink(lookAndFeel, juce::Colour(0xff41464e));
+    g.setColour(templateTheme::colour(processor.componentPalette(), templateTheme::mainPanelBackground));
     g.fillRoundedRectangle(310.0f, 5.0f, 314.0f, 43.0f, 5.0f);
-    g.setColour(knobTrackColour);
+    g.setColour(templateTheme::ink(lookAndFeel, knobTrackColour));
     g.drawRoundedRectangle(310.0f, 5.0f, 314.0f, 43.0f, 5.0f, 1.0f);
     constexpr int leftSepX = 370;
     constexpr int rightSepX = 568;
@@ -6348,7 +6491,7 @@ void SimulantAudioProcessorEditor::paintPlaybackHeader(juce::Graphics& g) const
     {
         g.setColour(item.colour);
         g.fillRect(318.0f, static_cast<float>(item.y), 6.0f, 2.0f);
-        g.setColour(juce::Colour(0xffc7ced7));
+        g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xffc7ced7)));
         g.drawText(item.text, 328, item.y - 4, 39, 10, juce::Justification::centredLeft);
     }
 
@@ -6357,9 +6500,9 @@ void SimulantAudioProcessorEditor::paintPlaybackHeader(juce::Graphics& g) const
     const float y = 9.0f;
     const float h = 35.0f;
     const float centre = y + h * 0.5f;
-    g.setColour(juce::Colour(0xff0f1318));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xff0f1318)));
     g.fillRoundedRectangle(x, y, w, h, 2.0f);
-    g.setColour(juce::Colour(0xff343940));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xff343940)));
     g.drawRoundedRectangle(x, y, w, h, 2.0f, 0.8f);
 
     // full source timeline
@@ -6411,24 +6554,24 @@ void SimulantAudioProcessorEditor::paintPlaybackHeader(juce::Graphics& g) const
 
     if (mode == 5)
     {
-        g.setColour(juce::Colour(0xff8d949e).withAlpha(0.65f));
+        g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xff8d949e)).withAlpha(0.65f));
         g.setFont(juce::FontOptions(9.0f, juce::Font::bold));
         g.drawText((pitch > 0.0f ? "+" : "") + juce::String(juce::roundToInt(pitch)) + " st", juce::Rectangle<int>(static_cast<int>(zoneX), static_cast<int>(y+1), static_cast<int>(zoneW), 9), juce::Justification::centredTop);
     }
     else if (!p::usesControl(mode, p::pitch) && (mode == 1 || mode == 2 || mode == 3))
     {
-        g.setColour(juce::Colour(0xff8d949e).withAlpha(0.6f));
+        g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xff8d949e)).withAlpha(0.6f));
         g.setFont(juce::FontOptions(9.0f, juce::Font::bold));
         g.drawText(mode == 1 ? "1/2" : mode == 2 ? "1/4" : "REV", juce::Rectangle<int>(static_cast<int>(zoneX), static_cast<int>(y+1), static_cast<int>(zoneW), 9), juce::Justification::centredTop);
     }
 
-    g.setColour(juce::Colour(0xffc7ced7));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xffc7ced7)));
     g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
     g.drawText("MODE", 571, 6, 50, 13, juce::Justification::centred);
-    g.setColour(juce::Colour(0xffffad42));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xffffad42)));
     g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
     g.drawText(p::modeNames[static_cast<std::size_t>(mode)], 571, 19, 50, 13, juce::Justification::centred);
-    g.setColour(juce::Colour(0xff8d949e));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xff8d949e)));
     g.setFont(juce::FontOptions(9.0f, juce::Font::bold));
     const juce::String timingText = sync
         ? juce::String(p::divisionNames[static_cast<std::size_t>(juce::jlimit(0, static_cast<int>(p::divisionNames.size()) - 1, juce::roundToInt(value(p::parameters[p::division]))))])
@@ -6445,26 +6588,26 @@ void SimulantAudioProcessorEditor::paintSignalHeader(juce::Graphics& g) const
     const bool dropout = id==Id::vhs || id==Id::wear;
     const bool noise = id==Id::noise;
     const char* detail = dropout ? "DROP" : noise ? "NOISE" : "CHANGE";
-    const std::array<juce::Colour,3> colours {{juce::Colour(0xff9aa2ad),tempoSyncLedColour,
-        dropout ? mediaDropoutColour : linkLedColour}};
+    const std::array<juce::Colour,3> colours {{templateTheme::ink(lookAndFeel, juce::Colour(0xff9aa2ad)),templateTheme::ink(lookAndFeel, tempoSyncLedColour),
+        dropout ? templateTheme::ink(lookAndFeel, mediaDropoutColour) : templateTheme::ink(lookAndFeel, linkLedColour)}};
     const std::array<const char*,3> labels {{"IN","OUT",detail}};
-    g.setColour(juce::Colour(0xff171b20));
+    g.setColour(templateTheme::colour(processor.componentPalette(), templateTheme::mainPanelBackground));
     g.fillRoundedRectangle(310.0f,5.0f,314.0f,43.0f,5.0f);
-    g.setColour(knobTrackColour);
+    g.setColour(templateTheme::ink(lookAndFeel, knobTrackColour));
     g.drawRoundedRectangle(310.0f,5.0f,314.0f,43.0f,5.0f,1.0f);
     g.drawVerticalLine(370,9.0f,44.0f);
     g.drawVerticalLine(568,9.0f,44.0f);
     constexpr float x=375.0f,w=188.0f,dx=w/static_cast<float>(simulantfx::mediaDisplay::frameCount);
-    g.setColour(juce::Colour(0xff0f1318));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xff0f1318)));
     g.fillRoundedRectangle(x,9.0f,w,35.0f,2.0f);
     for (std::size_t lane=0;lane<3;++lane)
     {
         const int y=9+static_cast<int>(lane)*12;
         g.setColour(colours[lane]); g.fillRect(318,y+4,6,2);
-        g.setColour(juce::Colour(0xffc7ced7)); g.setFont(juce::FontOptions(10.0f,juce::Font::bold));
+        g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xffc7ced7))); g.setFont(juce::FontOptions(10.0f,juce::Font::bold));
         g.drawFittedText(labels[lane],328,y,39,10,juce::Justification::centredLeft,1);
         const float baseline=static_cast<float>(y+10);
-        g.setColour(knobTrackColour); g.drawHorizontalLine(juce::roundToInt(baseline),x,x+w);
+        g.setColour(templateTheme::ink(lookAndFeel, knobTrackColour)); g.drawHorizontalLine(juce::roundToInt(baseline),x,x+w);
         g.setColour(colours[lane]);
         for (std::size_t i=0;i<mediaDisplay.count;++i)
         {
@@ -6477,7 +6620,7 @@ void SimulantAudioProcessorEditor::paintSignalHeader(juce::Graphics& g) const
             if (normalised>0.0f) g.drawLine(px,baseline,px,baseline-9.0f*normalised,dx*.83f);
         }
     }
-    g.setColour(juce::Colour(0xffc7ced7)); g.setFont(juce::FontOptions(10.0f,juce::Font::bold));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xffc7ced7))); g.setFont(juce::FontOptions(10.0f,juce::Font::bold));
     g.drawFittedText(detail,571,6,50,13,juce::Justification::centred,1);
     const bool valid=mediaDisplay.count!=0;
     const float peak=valid ? mediaDisplay.frames[mediaDisplay.count-1].detail : 0.0f;
@@ -6485,7 +6628,7 @@ void SimulantAudioProcessorEditor::paintSignalHeader(juce::Graphics& g) const
         : peak>0.0f ? juce::String(20.0f*std::log10(peak),1) : juce::String("-inf");
     g.setColour(colours[2]); g.setFont(juce::FontOptions(13.0f,juce::Font::bold));
     g.drawFittedText(text,571,19,50,13,juce::Justification::centred,1);
-    g.setColour(juce::Colour(0xffc7ced7)); g.setFont(juce::FontOptions(9.0f,juce::Font::bold));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xffc7ced7))); g.setFont(juce::FontOptions(9.0f,juce::Font::bold));
     g.drawFittedText(dropout ? "%" : "dBFS",571,33,50,11,juce::Justification::centred,1);
 }
 
@@ -6509,18 +6652,18 @@ void SimulantAudioProcessorEditor::paintMediaHeader(juce::Graphics& g) const
         return juce::String(names[static_cast<std::size_t>(juce::jlimit(0, static_cast<int>(names.size()) - 1,
             juce::roundToInt(value(spec))))]);
     };
-    const std::array<juce::Colour,4> colours {{ juce::Colour(0xff9aa2ad), linkLedColour, tempoSyncLedColour, juce::Colour(0xffd95757) }};
+    const std::array<juce::Colour,4> colours {{ templateTheme::ink(lookAndFeel, juce::Colour(0xff9aa2ad)), templateTheme::ink(lookAndFeel, linkLedColour), templateTheme::ink(lookAndFeel, tempoSyncLedColour), templateTheme::ink(lookAndFeel, juce::Colour(0xffd95757)) }};
     constexpr float x=375.0f, w=188.0f, top=9.0f, bottom=44.0f;
     constexpr float mid=(top+bottom)*.5f;
-    g.setColour(juce::Colour(0xff171b20));
+    g.setColour(templateTheme::colour(processor.componentPalette(), templateTheme::mainPanelBackground));
     g.fillRoundedRectangle(310.0f, 5.0f, 314.0f, 43.0f, 5.0f);
-    g.setColour(knobTrackColour);
+    g.setColour(templateTheme::ink(lookAndFeel, knobTrackColour));
     g.drawRoundedRectangle(310.0f, 5.0f, 314.0f, 43.0f, 5.0f, 1.0f);
     g.drawVerticalLine(370,9.0f,44.0f);
     g.drawVerticalLine(568,9.0f,44.0f);
-    g.setColour(juce::Colour(0xff0f1318));
+    g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xff0f1318)));
     g.fillRoundedRectangle(x,top,w,bottom-top,2.0f);
-    const auto legend = [&g,&colours](const std::array<const char*,4>& names)
+    const auto legend = [this,&g,&colours](const std::array<const char*,4>& names)
     {
         g.setFont(juce::FontOptions(10.0f,juce::Font::bold));
         for (std::size_t i=0;i<names.size();++i)
@@ -6528,17 +6671,17 @@ void SimulantAudioProcessorEditor::paintMediaHeader(juce::Graphics& g) const
             if(names[i][0]=='\0') continue;
             const int y=7+static_cast<int>(i)*10;
             g.setColour(colours[i]); g.fillRect(318,y+4,6,2);
-            g.setColour(juce::Colour(0xffc7ced7));
+            g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xffc7ced7)));
             g.drawFittedText(names[i],328,y,39,10,juce::Justification::centredLeft,1);
         }
     };
-    const auto readout = [&g](const juce::String& title,const juce::String& text,const juce::String& sub)
+    const auto readout = [this, &g](const juce::String& title,const juce::String& text,const juce::String& sub)
     {
-        g.setColour(juce::Colour(0xffc7ced7)); g.setFont(juce::FontOptions(10.0f,juce::Font::bold));
+        g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xffc7ced7))); g.setFont(juce::FontOptions(10.0f,juce::Font::bold));
         g.drawFittedText(title,571,6,50,13,juce::Justification::centred,1);
-        g.setColour(linkLedColour); g.setFont(juce::FontOptions(11.0f,juce::Font::bold));
+        g.setColour(templateTheme::ink(lookAndFeel, linkLedColour)); g.setFont(juce::FontOptions(11.0f,juce::Font::bold));
         g.drawFittedText(text,571,19,50,13,juce::Justification::centred,1);
-        g.setColour(juce::Colour(0xffc7ced7)); g.setFont(juce::FontOptions(9.0f,juce::Font::bold));
+        g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xffc7ced7))); g.setFont(juce::FontOptions(9.0f,juce::Font::bold));
         g.drawFittedText(sub,571,33,50,11,juce::Justification::centred,1);
     };
     const auto pct = [&value](const auto& spec) {return value(spec)*.01f;};
@@ -6643,20 +6786,20 @@ void SimulantAudioProcessorEditor::paintMediaHeader(juce::Graphics& g) const
     else if(selectedModule==modules::index(Id::transport))
     {
         const std::array<const char*,4> names {{"TRAVEL","STOP","START","GATE"}};
-        const std::array<juce::Colour,4> directionColours {{juce::Colour(0xff73b8d1),juce::Colour(0xffd95757),tempoSyncLedColour,colours[1]}};
+        const std::array<juce::Colour,4> directionColours {{templateTheme::ink(lookAndFeel, juce::Colour(0xff73b8d1)),templateTheme::ink(lookAndFeel, juce::Colour(0xffd95757)),templateTheme::ink(lookAndFeel, tempoSyncLedColour),colours[1]}};
         g.setFont(juce::FontOptions(10.0f,juce::Font::bold));
         for(std::size_t i=0;i<names.size();++i)
         {
             const int y=7+static_cast<int>(i)*10;
             g.setColour(directionColours[i]);g.fillRect(318,y+4,6,2);
-            g.setColour(juce::Colour(0xffc7ced7));g.drawFittedText(names[i],328,y,39,10,juce::Justification::centredLeft,1);
+            g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xffc7ced7)));g.drawFittedText(names[i],328,y,39,10,juce::Justification::centredLeft,1);
         }
         const auto direction=processor.transport.getMotionDirection();
         const float position=std::clamp(processor.transport.getVisualPosition(),0.0f,1.0f);
         const bool gate=processor.transport.isSequencerGateActive();
         const bool down=direction==SimulantTransport::MotionDirection::down;
         const bool up=direction==SimulantTransport::MotionDirection::up;
-        g.setColour(knobTrackColour);g.fillRoundedRectangle(x,mid-5.0f,w,10.0f,2.0f);
+        g.setColour(templateTheme::ink(lookAndFeel, knobTrackColour));g.fillRoundedRectangle(x,mid-5.0f,w,10.0f,2.0f);
         const auto c=down?directionColours[1]:up?directionColours[2]:colours[0];
         if(position>0.0f){g.setColour(c.withAlpha(.7f));g.fillRoundedRectangle(x,mid-5.0f,w*position,10.0f,2.0f);}
         g.setColour(directionColours[0]);g.drawLine(x+w*position,top+2.0f,x+w*position,bottom-2.0f,1.5f);
@@ -6670,7 +6813,7 @@ void SimulantAudioProcessorEditor::paintMediaHeader(juce::Graphics& g) const
 void SimulantAudioProcessorEditor::paint(juce::Graphics& g)
 {
     const int designHeight = activeDesignHeight();
-    g.fillAll(juce::Colour(0xff1b2026));
+    g.fillAll(templateTheme::ink(*this, juce::Colour(0xff1b2026)));
     const float scale = juce::jmin(
         static_cast<float>(getWidth()) / static_cast<float>(designWidth),
         static_cast<float>(getHeight()) / static_cast<float>(designHeight));
@@ -6682,23 +6825,23 @@ void SimulantAudioProcessorEditor::paint(juce::Graphics& g)
     g.addTransform(
         juce::AffineTransform::scale(scale).translated(offsetX, offsetY));
 
-    const auto typeColour = simulantAccentColour;
+    const auto typeColour = colourBarColour();
     paintPanelSurround(g, { 8.0f, 52.0f,
                            static_cast<float>(designWidth - 16), 216.0f }, 0.0f);
 
-    const auto drawControlPanel = [&g](float x, float y,
+    const auto drawControlPanel = [this, &g](float x, float y,
                                        float width, float height)
     {
-        g.setColour(juce::Colour(0xff171b20));
+        g.setColour(templateTheme::colour(processor.componentPalette(), templateTheme::mainPanelBackground));
         g.fillRoundedRectangle(x, y, width, height, 8.0f);
-        g.setColour(knobTrackColour);
+        g.setColour(templateTheme::ink(*this, knobTrackColour));
         g.drawRoundedRectangle(x, y, width, height, 8.0f, 1.0f);
     };
 
     if (presetBrowserOpen)
     {
         drawControlPanel(18.0f, 62.0f, 890.0f, 196.0f);
-        g.setColour(knobTrackColour);
+        g.setColour(templateTheme::ink(*this, knobTrackColour));
         g.drawLine(288.0f, 70.0f, 288.0f, 250.0f, 1.0f);
     }
     else
@@ -6813,11 +6956,17 @@ void SimulantAudioProcessorEditor::paint(juce::Graphics& g)
             1.0f);
     else
     {
-        g.setColour(juce::Colours::lightgrey);
+        g.setColour(templateTheme::ink(*this, juce::Colours::lightgrey));
         g.setFont(juce::FontOptions(20.0f, juce::Font::bold));
         g.drawText(juce::String(JucePlugin_Name).toUpperCase(),
                    22, 5, 280, 43, juce::Justification::centredLeft);
     }
+    // The Template header places the preset field at x=614. Keep every
+    // Simulant graph inside x=310..610 without changing module geometry.
+    g.saveState();
+    constexpr float headerScale = 300.0f / 314.0f;
+    g.addTransform(juce::AffineTransform::scale(headerScale, 1.0f)
+        .translated(310.0f * (1.0f - headerScale), 0.0f));
     if (!presetBrowserOpen && selectedModule == simulantfx::modules::index(simulantfx::modules::Id::vinyl))
         paintVinylHeader(g);
     if (!presetBrowserOpen && selectedModule == simulantfx::modules::index(simulantfx::modules::Id::dynamics))
@@ -6838,6 +6987,7 @@ void SimulantAudioProcessorEditor::paint(juce::Graphics& g)
             || selectedModule == simulantfx::modules::index(simulantfx::modules::Id::tone)
             || selectedModule == simulantfx::modules::index(simulantfx::modules::Id::transport)))
         paintMediaHeader(g);
+    g.restoreState();
     g.restoreState();
 }
 
@@ -7164,10 +7314,11 @@ void SimulantAudioProcessorEditor::resized()
         const auto width = juce::GlyphArrangement::getStringWidth(fallbackFont, juce::String(JucePlugin_Name).toUpperCase());
         logoHitArea.setBounds(logoArea.withWidth(juce::jmin(logoArea.getWidth(), width)).getSmallestIntegerContainer());
     }
-    currentPresetLabel.setBounds(632, 13, 94, 26);
-    previousPresetButton.setBounds(726, 13, 21, 26);
-    nextPresetButton.setBounds(747, 13, 21, 26);
-    presetBrowserButton.setBounds(774, 13, 26, 26);
+    currentPresetLabel.setBounds(614, 13, 94, 26);
+    previousPresetButton.setBounds(708, 13, 21, 26);
+    nextPresetButton.setBounds(729, 13, 21, 26);
+    presetBrowserButton.setBounds(756, 13, 26, 26);
+    componentThemeButton.setBounds(788, 13, 26, 26);
     if (themeDial != nullptr)
     {
         themeDial->label.setBounds(designWidth - 118, 2, 58, 12);
@@ -7220,6 +7371,10 @@ void SimulantAudioProcessorEditor::resized()
 
 void SimulantAudioProcessorEditor::timerCallback()
 {
+    if (componentThemeEditor != nullptr)
+        componentThemeEditor->setExternalDialogActive(presetChooserActive || folderDeleteDialogActive || presetOverwriteWindow != nullptr
+            || presetDeleteWindow != nullptr || presetFolderNameWindow != nullptr
+            || (sequencerPanel != nullptr && sequencerPanel->isSequenceChooserActive()));
     const int desiredMedia = isShowing() && !presetBrowserOpen
         ? simulantfx::mediaDisplay::slot(static_cast<simulantfx::modules::Id>(selectedModule)) : -1;
     if (desiredMedia != mediaCaptureSlot)

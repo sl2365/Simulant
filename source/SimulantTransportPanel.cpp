@@ -1,4 +1,5 @@
 #include "SimulantTransportPanel.h"
+#include "ThemePalette.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -53,8 +54,13 @@ juce::String sequencerStepParameterId (int stepIndex)
     return "transport_seqStep" + juce::String (stepIndex + 1);
 }
 
-class TapeStopButtonLookAndFeel final : public juce::LookAndFeel_V4
+class TapeStopButtonLookAndFeel final : public juce::LookAndFeel_V4, public templateTheme::PaletteProvider
 {
+public:
+    explicit TapeStopButtonLookAndFeel(juce::LookAndFeel& shared) : sharedLook(shared) {}
+    const templateTheme::Palette& getThemePalette() const noexcept override { return templateTheme::getPalette(sharedLook); }
+private:
+    juce::LookAndFeel& sharedLook;
 public:
     void drawButtonBackground(juce::Graphics& g, juce::Button& button, const juce::Colour& colour, bool hover, bool down) override
     {
@@ -65,18 +71,18 @@ public:
             || static_cast<bool>(button.getProperties().getWithDefault("playModeLed", false))) return;
         const auto bounds = button.getLocalBounds().toFloat().reduced(0.5f);
         const bool highlighted = button.getToggleState() || colour == juce::Colour(0xffd05b52) || colour == juce::Colour(0xff4fac61) || colour == juce::Colour(0xff168bd4);
-        auto fill = highlighted ? juce::Colour(0xff47432c) : juce::Colour(0xff242a30);
+        auto fill = highlighted ? templateTheme::ink(*this, juce::Colour(0xff47432c)) : templateTheme::ink(*this, juce::Colour(0xff242a30));
         if (hover) fill = fill.brighter(0.10f); if (down) fill = fill.darker(0.15f);
         g.setColour(fill); g.fillRoundedRectangle(bounds, 3.0f);
         const auto border = highlighted ? (colour == juce::Colour(0xffd05b52) || colour == juce::Colour(0xff4fac61) || colour == juce::Colour(0xff168bd4) ? colour : juce::Colour(0xffd2b84f)) : juce::Colour(0xff59616a);
-        g.setColour(border); g.drawRoundedRectangle(bounds, 3.0f, 1.0f);
+        g.setColour(templateTheme::ink(*this, border)); g.drawRoundedRectangle(bounds, 3.0f, 1.0f);
     }
     void drawButtonText(juce::Graphics& g, juce::TextButton& button, bool, bool) override
     {
         if (static_cast<bool>(button.getProperties().getWithDefault("playModeLed", false)))
         {
             const auto area = button.getLocalBounds().toFloat().reduced(3.0f);
-            const auto amber = juce::Colour(0xffffad42);
+            const auto amber = templateTheme::ink(*this, juce::Colour(0xffffad42));
             const bool on = button.getToggleState();
             if (on)
             {
@@ -84,11 +90,11 @@ public:
                 g.fillEllipse(area.expanded(3.0f));
             }
             g.setColour(on ? (button.isMouseOver() ? amber.brighter(0.10f) : amber)
-                           : juce::Colour(0xff343940));
+                           : templateTheme::ink(*this, juce::Colour(0xff343940)));
             g.fillEllipse(area);
-            g.setColour(on ? amber.brighter(0.30f) : juce::Colour(0xff596069));
+            g.setColour(on ? amber.brighter(0.30f) : templateTheme::ink(*this, juce::Colour(0xff596069)));
             g.drawEllipse(area, 1.0f);
-            g.setColour(on ? juce::Colour(0xff242a30) : juce::Colour(0xffaeb6bf));
+            g.setColour(on ? templateTheme::ink(*this, juce::Colour(0xff242a30)) : templateTheme::ink(*this, juce::Colour(0xffaeb6bf)));
             g.setFont(juce::FontOptions(9.0f, juce::Font::bold));
             g.drawText(button.getButtonText(), button.getLocalBounds(),
                        juce::Justification::centred, false);
@@ -106,7 +112,7 @@ public:
             arrow.startNewSubPath(x, y - 4.0f);
             arrow.lineTo(x, y);
             arrow.lineTo(x - 4.0f, y);
-            g.setColour(juce::Colour(0xff8d949e).brighter(button.isMouseOver() ? 0.25f : 0.0f));
+            g.setColour(templateTheme::ink(*this, juce::Colour(0xff8d949e)).brighter(button.isMouseOver() ? 0.25f : 0.0f));
             g.strokePath(arrow, juce::PathStrokeType(1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
             return;
         }
@@ -115,15 +121,15 @@ public:
             const auto area = button.getLocalBounds().toFloat().reduced(4.0f);
             const auto colour = juce::Colour(static_cast<bool>(button.getProperties().getWithDefault("startDirection",false))?0xff55c96b:0xffd95757);
             if (button.getToggleState()) { g.setColour(colour.withAlpha(0.20f)); g.fillEllipse(area.expanded(3.0f)); }
-            g.setColour(button.getToggleState() ? colour : juce::Colour(0xff343940)); g.fillEllipse(area);
-            g.setColour(button.getToggleState() ? colour.brighter(0.30f) : juce::Colour(0xff596069)); g.drawEllipse(area, 1.0f);
+            g.setColour(button.getToggleState() ? colour : templateTheme::ink(*this, juce::Colour(0xff343940))); g.fillEllipse(area);
+            g.setColour(button.getToggleState() ? colour.brighter(0.30f) : templateTheme::ink(*this, juce::Colour(0xff596069))); g.drawEllipse(area, 1.0f);
             return;
         }
         if (static_cast<bool>(button.getProperties().getWithDefault("setupCog", false)))
         {
             const auto centre = button.getLocalBounds().toFloat().getCentre().translated(2.0f, 0.0f);
-            auto colour = button.getToggleState() ? juce::Colour(0xffd2b84f)
-                                                  : juce::Colour(0xff8d949e);
+            auto colour = button.getToggleState() ? templateTheme::ink(*this, juce::Colour(0xffd2b84f))
+                                                  : templateTheme::ink(*this, juce::Colour(0xff8d949e));
             if (button.isMouseOver()) colour = colour.brighter(0.2f);
             juce::Path cog;
             for (int vertex = 0; vertex < 32; ++vertex)
@@ -142,7 +148,7 @@ public:
         }
         if (static_cast<bool>(button.getProperties().getWithDefault("greenLedLabel", false)))
         {
-            const auto green = juce::Colour(0xff55c96b);
+            const auto green = templateTheme::ink(*this, juce::Colour(0xff55c96b));
             const bool compactSyncLed = static_cast<bool>(button.getProperties().getWithDefault("compactSyncLed", false));
             const auto diameter = compactSyncLed ? 8.0f : 10.0f;
             const juce::Font labelFont(juce::FontOptions(10.5f, juce::Font::bold));
@@ -156,11 +162,11 @@ public:
                 g.setColour(green.withAlpha(0.20f));
                 g.fillEllipse(led.expanded(3.0f));
             }
-            g.setColour(button.getToggleState() ? green : juce::Colour(0xff343940));
+            g.setColour(button.getToggleState() ? green : templateTheme::ink(*this, juce::Colour(0xff343940)));
             g.fillEllipse(led);
-            g.setColour(button.getToggleState() ? green.brighter(0.30f) : juce::Colour(0xff596069));
+            g.setColour(button.getToggleState() ? green.brighter(0.30f) : templateTheme::ink(*this, juce::Colour(0xff596069)));
             g.drawEllipse(led, 1.0f);
-            g.setColour(juce::Colour(0xff8d949e));
+            g.setColour(templateTheme::ink(*this, juce::Colour(0xff8d949e)));
             g.setFont(labelFont);
             const auto textBounds = centred
                 ? juce::Rectangle<int>(juce::roundToInt(left + diameter + gap), 0, labelWidth, button.getHeight())
@@ -168,7 +174,7 @@ public:
             g.drawFittedText(button.getButtonText(), textBounds, juce::Justification::centredLeft, 1);
             return;
         }
-        g.setColour(button.getToggleState() ? juce::Colour(0xffd2b84f) : juce::Colour(0xffaeb6bf));
+        g.setColour(button.getToggleState() ? templateTheme::ink(*this, juce::Colour(0xffd2b84f)) : templateTheme::ink(*this, juce::Colour(0xffaeb6bf)));
         g.setFont(juce::FontOptions(9.0f, juce::Font::bold));
         auto text = button.getLocalBounds().reduced(4, 2);
         if (static_cast<bool>(button.getProperties().getWithDefault("embeddedLed", false)))
@@ -210,17 +216,17 @@ public:
                                  ? processor.isSequencerGateActive() : manualEngaged;
         const auto hoverLift = isMouseOver() ? 0.10f : 0.0f;
 
-        juce::ColourGradient fill (juce::Colour (0xff3d4650).brighter (hoverLift),
+        juce::ColourGradient fill (templateTheme::ink(getLookAndFeel(), juce::Colour(0xff3d4650)).brighter (hoverLift),
                                    bounds.getX(), bounds.getY(),
-                                   juce::Colour (0xff242a30).brighter (hoverLift),
+                                   templateTheme::ink(getLookAndFeel(), juce::Colour(0xff242a30)).brighter (hoverLift),
                                    bounds.getX(), bounds.getBottom(), false);
         g.setGradientFill (fill);
         g.fillRoundedRectangle (bounds, 7.0f);
-        g.setColour (juce::Colour (0xff59616a));
+        g.setColour (templateTheme::ink(getLookAndFeel(), juce::Colour(0xff59616a)));
         g.drawRoundedRectangle (bounds, 7.0f, 1.0f);
 
         const auto showStopIcon = engaged != processor.isButtonDisplayReversed();
-        g.setColour (juce::Colour(showStopIcon ? 0xffd95757 : 0xff55c96b));
+        g.setColour (templateTheme::ink(getLookAndFeel(), juce::Colour(showStopIcon ? 0xffd95757 : 0xff55c96b)));
 
         if (showStopIcon)
         {
@@ -349,9 +355,9 @@ public:
     void paint (juce::Graphics& g) override
     {
         const auto bar = getBarBounds();
-        g.setColour (juce::Colour (0xff171b17));
+        g.setColour (templateTheme::ink(getLookAndFeel(), juce::Colour(0xff171b17)));
         g.fillRoundedRectangle (bar, 3.0f);
-        g.setColour (juce::Colour (0xff3c4140));
+        g.setColour (templateTheme::ink(getLookAndFeel(), juce::Colour(0xff3c4140)));
         g.drawRoundedRectangle (bar, 3.0f, 2.0f);
 
         const auto usableWidth = juce::jmax (1.0f, bar.getWidth() - 8.0f);
@@ -381,11 +387,11 @@ public:
                             : (upValue != nullptr ? upValue->load() : 0.20f);
         const auto position = processor.getVisualPosition();
 
-        g.setColour (juce::Colour (0xffd95757));
+        g.setColour (templateTheme::ink(getLookAndFeel(), juce::Colour(0xffd95757)));
         g.fillRect (markerX (down) - 1.5f, bar.getY() + 2.0f, 3.0f, bar.getHeight() - 4.0f);
-        g.setColour (juce::Colour (0xff55c96b));
+        g.setColour (templateTheme::ink(getLookAndFeel(), juce::Colour(0xff55c96b)));
         g.fillRect (markerX (up) - 1.5f, bar.getY() + 2.0f, 3.0f, bar.getHeight() - 4.0f);
-        g.setColour (juce::Colour (0xff73b8d1));
+        g.setColour (templateTheme::ink(getLookAndFeel(), juce::Colour(0xff73b8d1)));
         g.fillRect (markerX (position) - 1.0f, bar.getY() + 2.0f, 2.0f, bar.getHeight() - 4.0f);
 
         juce::String downText;
@@ -404,7 +410,7 @@ public:
             upText = juce::String (upSeconds, upSeconds >= 1.0f ? 2 : 3) + " s";
         }
 
-        g.setColour (juce::Colour (0xff8d949e));
+        g.setColour (templateTheme::ink(getLookAndFeel(), juce::Colour(0xff8d949e)));
         g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
         g.drawFittedText ("STOP " + downText + "    /    START " + upText,
                     getLocalBounds().removeFromBottom (18), juce::Justification::centred, 1);
@@ -544,13 +550,13 @@ public:
     void paint(juce::Graphics& g) override
     {
         const auto graph=graphBounds();
-        g.setColour(juce::Colour(0xff08120d));g.fillRoundedRectangle(graph,3.0f);
-        g.setColour(juce::Colour(0xff59616a));g.drawRoundedRectangle(graph,3.0f,1.0f);
+        g.setColour(templateTheme::ink(getLookAndFeel(), juce::Colour(0xff08120d)));g.fillRoundedRectangle(graph,3.0f);
+        g.setColour(templateTheme::ink(getLookAndFeel(), juce::Colour(0xff59616a)));g.drawRoundedRectangle(graph,3.0f,1.0f);
         for(int i=1;i<10;++i) g.drawVerticalLine(juce::roundToInt(graph.getX()+graph.getWidth()*float(i)/10.0f),graph.getY(),graph.getBottom());
         for(int i=1;i<=(view==0?2:3);++i) g.drawHorizontalLine(juce::roundToInt(graph.getY()+graph.getHeight()*float(i)/(view==0?3.0f:4.0f)),graph.getX(),graph.getRight());
         if(view==0)
         {
-            g.setFont(juce::FontOptions(8.5f,juce::Font::bold));g.setColour(juce::Colour(0xff8d949e));
+            g.setFont(juce::FontOptions(8.5f,juce::Font::bold));g.setColour(templateTheme::ink(getLookAndFeel(), juce::Colour(0xff8d949e)));
             g.drawText("100%",graph.toNearestInt().withY(juce::roundToInt(graph.getY()+graph.getHeight()/3.0f)-9).withHeight(9),juce::Justification::centredLeft,false);
             g.drawText("0%",graph.toNearestInt().withY(juce::roundToInt(graph.getY()+graph.getHeight()*2.0f/3.0f)-9).withHeight(9),juce::Justification::centredLeft,false);
         }
@@ -571,21 +577,21 @@ public:
                 const bool active=activeDirection==direction&&activePoint==point.slot;
                 const float size=active?8.0f:6.0f;
                 const auto handle=juce::Rectangle<float>(size,size).withCentre(pointPosition(point.x,point.y,graph));
-                g.setColour(active?juce::Colour(0xffffff72):colour.withAlpha(alpha));
+                g.setColour(active?templateTheme::ink(getLookAndFeel(), juce::Colour(0xffffff72)):colour.withAlpha(alpha));
                 if(direction==0)g.fillRect(handle);else g.fillEllipse(handle);
-                g.setColour(juce::Colour(0xff101616));
+                g.setColour(templateTheme::ink(getLookAndFeel(), juce::Colour(0xff101616)));
                 if(direction==0)g.drawRect(handle,1.0f);else g.drawEllipse(handle,1.0f);
             }
         }
         g.setFont(juce::FontOptions(9.0f,juce::Font::bold));
-        g.setColour(juce::Colour(0xffd95757));g.drawText("L: STOP",graph.toNearestInt().reduced(5,3),juce::Justification::topLeft,false);
-        g.setColour(juce::Colour(0xff55c96b));g.drawText("R: START",graph.toNearestInt().reduced(5,3),juce::Justification::topRight,false);
+        g.setColour(templateTheme::ink(getLookAndFeel(), juce::Colour(0xffd95757)));g.drawText("L: STOP",graph.toNearestInt().reduced(5,3),juce::Justification::topLeft,false);
+        g.setColour(templateTheme::ink(getLookAndFeel(), juce::Colour(0xff55c96b)));g.drawText("R: START",graph.toNearestInt().reduced(5,3),juce::Justification::topRight,false);
         if(activePoint>=0&&activeDirection>=0)
         {
             const auto& p=controls[view][activeDirection][activePoint];
             const float val=shaping?read(p.shape,0):read(p.y,0);
             const auto text=shaping?juce::String("BEND ")+juce::String(juce::roundToInt(val*100))+"%":juce::String(view==0?"SPEED ":"AMOUNT ")+juce::String(juce::roundToInt((view==0?tc::pitchSpeed(val):val)*100))+"%";
-            g.setColour(juce::Colour(0xffd7ffe0));g.drawText(text,graph.toNearestInt().reduced(5,3),juce::Justification::centredBottom,false);
+            g.setColour(templateTheme::ink(getLookAndFeel(), juce::Colour(0xffd7ffe0)));g.drawText(text,graph.toNearestInt().reduced(5,3),juce::Justification::centredBottom,false);
         }
         if(view == 0 && processor.isWaveformDisplayEnabled())
         {
@@ -599,7 +605,7 @@ public:
                 const auto p=pointPosition(float(i)/float(trace.size()-1),tc::pitchY(trace[i]),graph);
                 if(active)path.lineTo(p);else {path.startNewSubPath(p);active=true;}
             }
-            g.setColour(juce::Colour(0xffff3d3d).withAlpha(.72f));g.strokePath(path,juce::PathStrokeType(1.6f));
+            g.setColour(templateTheme::ink(getLookAndFeel(), juce::Colour(0xffff3d3d)).withAlpha(.72f));g.strokePath(path,juce::PathStrokeType(1.6f));
         }
         paintTabs(g);
     }
@@ -715,9 +721,9 @@ private:
         for(int i=0;i<3;++i)
         {
             const auto b=tabBounds(i).reduced(.5f,2.0f);const auto led=ledBounds(i);const auto colour=viewColour(i);
-            g.setColour(juce::Colour(i==view?0xff47432c:0xff242a30));g.fillRoundedRectangle(b,3.0f);
-            g.setColour(juce::Colour(i==view?0xffd2b84f:0xff59616a));g.drawRoundedRectangle(b,3.0f,1.0f);
-            g.setColour(juce::Colour(0xff303335));g.fillEllipse(led.expanded(1.2f));
+            g.setColour(templateTheme::ink(getLookAndFeel(), juce::Colour(i==view?0xff47432c:0xff242a30)));g.fillRoundedRectangle(b,3.0f);
+            g.setColour(templateTheme::ink(getLookAndFeel(), juce::Colour(i==view?0xffd2b84f:0xff59616a)));g.drawRoundedRectangle(b,3.0f,1.0f);
+            g.setColour(templateTheme::ink(getLookAndFeel(), juce::Colour(0xff303335)));g.fillEllipse(led.expanded(1.2f));
             if(isEnabledView(i)){g.setColour(colour.withAlpha(.2f));g.fillEllipse(led.expanded(3.0f));}
             g.setColour(colour.withAlpha(isEnabledView(i)?1.0f:.2f));g.fillEllipse(led);
             g.setColour(colour);g.setFont(juce::FontOptions(8.5f,juce::Font::bold));
@@ -746,19 +752,19 @@ public:
     {
         const auto area = getLocalBounds().toFloat().reduced (4.0f);
         const auto enabled = value != nullptr && value->load() >= 0.5f;
-        g.setColour (juce::Colour (0xff343738));
+        g.setColour (templateTheme::ink(getLookAndFeel(), juce::Colour(0xff343738)));
         g.fillEllipse (area.expanded (1.5f));
         if (enabled)
         {
-            g.setColour (juce::Colour (0xff35c6ff).withAlpha (0.20f));
+            g.setColour (templateTheme::ink(getLookAndFeel(), juce::Colour(0xff35c6ff)).withAlpha (0.20f));
             g.fillEllipse (area.expanded (3.0f));
         }
-        g.setColour (enabled ? juce::Colour (0xff35c6ff)
-                             : juce::Colour (0xff35c6ff).withAlpha (0.20f));
+        g.setColour (enabled ? templateTheme::ink(getLookAndFeel(), juce::Colour(0xff35c6ff))
+                             : templateTheme::ink(getLookAndFeel(), juce::Colour(0xff35c6ff)).withAlpha (0.20f));
         g.fillEllipse (area);
         if (enabled)
         {
-            g.setColour (juce::Colour (0xffbcefff).withAlpha (0.75f));
+            g.setColour (templateTheme::ink(getLookAndFeel(), juce::Colour(0xffbcefff)).withAlpha (0.75f));
             g.fillEllipse (area.reduced (2.5f));
         }
     }
@@ -833,8 +839,8 @@ public:
                             && stepValues[static_cast<size_t> (step)]->load() >= 0.5f;
             const auto insideLength = step >= start - 1 && step < end;
 
-            auto fill = on ? juce::Colour (0xff223749) : juce::Colour (0xff242a30);
-            auto border = on ? juce::Colour (0xff168bd4) : juce::Colour (0xff59616a);
+            auto fill = on ? templateTheme::ink(getLookAndFeel(), juce::Colour(0xff223749)) : templateTheme::ink(getLookAndFeel(), juce::Colour(0xff242a30));
+            auto border = on ? templateTheme::ink(getLookAndFeel(), juce::Colour(0xff168bd4)) : templateTheme::ink(getLookAndFeel(), juce::Colour(0xff59616a));
 
             if (! insideLength)
             {
@@ -848,7 +854,7 @@ public:
 
             g.setColour (fill);
             g.fillRoundedRectangle (bounds, 1.4f);
-            g.setColour (step == activeStep ? juce::Colour (0xffffff8a)
+            g.setColour (step == activeStep ? templateTheme::ink(getLookAndFeel(), juce::Colour(0xffffff8a))
                                             : border);
             g.drawRoundedRectangle (bounds, 1.4f, step == activeStep ? 2.0f : 1.0f);
         }
@@ -1109,7 +1115,7 @@ SimulantTransportPanel::SimulantTransportPanel (SimulantTransport& p, juce::Look
 
     setOpaque (false);
 
-    smallButtonLookAndFeel = std::make_unique<TapeStopButtonLookAndFeel>();
+    smallButtonLookAndFeel = std::make_unique<TapeStopButtonLookAndFeel>(sharedKnobLookAndFeel);
     setupButton.setLookAndFeel (smallButtonLookAndFeel.get());
     upButton.setLookAndFeel (smallButtonLookAndFeel.get());
     downButton.setLookAndFeel (smallButtonLookAndFeel.get());
@@ -1540,7 +1546,7 @@ void SimulantTransportPanel::updateTargetHighlights(
         &wowValueLabel, &flutterValueLabel, &fluxValueLabel, &mixValueLabel };
     for (auto* label : labels)
     {
-        const auto colour = isAssigned(label->parameterId) ? accent : juce::Colour(0xff8d949e);
+        const auto colour = isAssigned(label->parameterId) ? accent : templateTheme::ink(sharedKnobLookAndFeel, juce::Colour(0xff8d949e));
         if (label->findColour(juce::Label::textColourId) != colour)
         {
             label->setColour(juce::Label::textColourId, colour);
@@ -1653,7 +1659,7 @@ void SimulantTransportPanel::paint(juce::Graphics& g)
         const juce::Rectangle<float> heading (2.0f + 488.0f * 600.0f / 690.0f,
                                               83.0f, 202.0f * 600.0f / 690.0f,
                                               19.0f * 73.0f / 58.0f);
-        g.setColour (juce::Colour (0xffaeb6bf));
+        g.setColour (templateTheme::ink(sharedKnobLookAndFeel, juce::Colour(0xffaeb6bf)));
         g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
         g.drawText ("64 STEP PLAY SEQUENCER", heading.toNearestInt(),
                     juce::Justification::centredRight, false);

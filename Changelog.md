@@ -1,3 +1,10 @@
+## v1.31.0 — Shared component Theme Editor and HSL MIDI Learn exclusion (2026-12-02)
+
+- Ported the Template v0.1.32 floating Theme Editor, gear, palette persistence, shared drawing and file-dialog lifecycle.
+- Adapted factory grey gradients, component inks and custom transport/graph rendering for Simulant. Header displays fit the revised preset/gear placement.
+- Removed HUE/SAT/LUM MIDI Learn registration and reject old colour CC mappings; retain host parameters, reset and colour lock.
+- Audio processing and absolute STEPS/GATE MIDI nudging unchanged.
+
 ## v1.30.18 — Absolute MIDI sequencer nudging (2026-12-01)
 
 - Replace relative STEPS/GATE MIDI decoding with exact signed absolute CC position differences: one unit per cell, with circular 32-cell rotation and accurate net movement through rapid CC bursts.
