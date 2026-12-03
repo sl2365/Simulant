@@ -1,3 +1,8 @@
+## v1.31.1 — Theme Editor readability and swatch alignment (2026-12-03)
+
+- Copy the exact shared Theme Editor from Template v0.1.34, including bold 12.5 px component names and RGB captions, 26 px list rows, vertically centred swatches and a one-pixel optical lift of the list captions. Use the standard JUCE popup menu font within the Theme Editor only.
+- Preserve native colour selector controls, all 40 Simulant palette roles, factory colours, theme files, persistence, main GUI, parameters, MIDI Learn and DSP. Windows compilation and host visual verification remain outstanding.
+
 ## v1.31.0 — Shared component Theme Editor and HSL MIDI Learn exclusion (2026-12-02)
 
 - Ported the Template v0.1.32 floating Theme Editor, gear, palette persistence, shared drawing and file-dialog lifecycle.
