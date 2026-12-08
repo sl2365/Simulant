@@ -1,3 +1,10 @@
+## v1.32.0 — Shared theme, zoom and sequencer UI consistency (2026-12-08)
+
+- Port the exact Template v0.1.41 Theme Editor: XML-only theme files, sorted recursive Load menu, associated-file Save confirmation, scaled floating window and editable native hex RGB preview with clipboard paste.
+- Match the Template zoom popup font, native sizing, header, spacing, logo anchor and exact-match tick, including the current GUI zoom in the header. Resolve MIDI Map glyph colours through the same active/inactive icon path as Preset Browser.
+- Reduce HOST SYNC, ANIMATE and BIPOLAR/UNIPOLAR LEDs to 8 px with corresponding hit testing; retain the 10 px ON LED. Use the Template four headerless amber Gate Mode radio rows, retaining the existing parameter, automation, MIDI mapping, disabled alpha and DSP routing.
+- Preserve Simulant factory palette, separate TAPESTOP controls, processor, both sequencers, all audio DSP, preset and host schemas, and absolute CC nudge logic. Resources excluded. Windows build and host visual testing remain unverified.
+
 ## v1.31.1 — Theme Editor readability and swatch alignment (2026-12-03)
 
 - Copy the exact shared Theme Editor from Template v0.1.34, including bold 12.5 px component names and RGB captions, 26 px list rows, vertically centred swatches and a one-pixel optical lift of the list captions. Use the standard JUCE popup menu font within the Theme Editor only.
