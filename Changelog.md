@@ -1,3 +1,12 @@
+## v1.32.1 — Shared sequencer, precision and MIDI state (2026-12-12)
+
+- Port Template v0.1.57 positive/negative non-destructive DEPTH and OFFSET, small centre-origin bipolar knobs, aligned headings and 0% neutral readouts.
+- Add step wheel and Shift precision editing, live step value help, standard arrow cursor and consistent visible movement in all polarities; apply native Shift rotary precision to main, browser, sequencer and TAPESTOP knobs and target-depth controls.
+- Add note-triggered ONCE direction with range-limited modulation and gate; sort directions alphabetically using stable item IDs. Retain existing raw direction choice indices; normalised choice mapping changes with the added option.
+- Match Template header and browser layout, bipolar MIX readouts, 46 px SEQ button and independent 8 px green LED sharing the expanded ON parameter; HOST SYNC is orange. Match shared header rotary and bypass LED sizing/hit test.
+- Store MIDI Learn only in individual DAW instance state. Remove global file access, preserve absolute nudge baselines, lock-free audio capture, preset independence and separate duplicate LED outlines; use Template cursor hit testing and mode exit.
+- Use CMake 4.5.1 in the shared _Tools folder. Keep effect engines, transport DSP, product palette, plugin identity and resource files unchanged. ONCE retains the Template block-rate modulation architecture. Windows build, host behaviour and visual verification remain unverified.
+
 ## v1.32.0 — Shared theme, zoom and sequencer UI consistency (2026-12-08)
 
 - Port the exact Template v0.1.41 Theme Editor: XML-only theme files, sorted recursive Load menu, associated-file Save confirmation, scaled floating window and editable native hex RGB preview with clipboard paste.

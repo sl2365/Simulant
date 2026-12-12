@@ -37,7 +37,7 @@ TAPESTOP contains the redesigned TapeStopper engine and PLAYBACK contains the in
 
 - **Logo:** click the visible logo artwork to open the Template-sized GUI Zoom menu, headed by the current percentage, and choose a zoom from 75% to 300%, in 25% increments. The window can also be resized using its corner. The current zoom is saved in the DAW instance, not an effect preset. Choose Set as Default to set the zoom for new instances.
 - **Modules:** choose TAPE, VINYL, VHS, MOTION, WEAR, NOISE, DIGITAL, TONE, DYNAMICS, SPACE, ECHO, PLAYBACK, TAPESTOP or ROUTING to display its contextual panel. The separate amber LED switches that module on or off without changing the selected panel. The selected module is retained when the host recreates this live plugin instance’s editor. All thirteen effect power states default to off, are saved in presets and support host automation and MIDI Learn. TAPESTOP contains TapeStopper and PLAYBACK contains creative buffered playback, TAPE contains the magnetic tape engine, VINYL contains the record simulation engine, VHS contains the videotape engine, and MOTION, WEAR and NOISE provide shared mechanical and noise effects; DIGITAL, TONE and DYNAMICS provide degradation, EQ and compression; SPACE and ECHO provide ambience and tape-style delay. ROUTING has no power LED; it edits the serial signal chain.
-- **MIX / OUT:** blend the dry and processed signals and adjust output level. The Mix Lock preserves the Mix setting when loading presets.
+- **MIX / OUT:** blend the dry and processed signals (-100% dry, 0% balanced, 100% wet) and adjust output level. The Mix Lock preserves the Mix setting when loading presets.
 - **THEME:** 0% artwork, 50% centre gradient, 100% right gradient. Both surrounds use the same continuous gradient and remain independently clipped. The colour bar fades in/out with THEME; its colour and the target depth dials use the selected right gradient top.
 - **Theme Editor (gear):** the Template floating 590 × 420 editor with live component swatches, colour picker, Copy/Paste, individual/all resets, Set as Default, Load, Save, Save As and overwrite confirmation. Component names and RGB captions use bold 12.5 px text, with 26 px swatch rows and centred swatches. The palette uses the same 40 role keys as Template, with Simulant factory accents. Defaults use `Settings/Theme.xml`; shared `.xml` files are listed recursively under `Themes`, with folders as submenus (user-data fallback if portable Settings is unwritable). Load selects a listed theme; Save confirms and writes the associated file, or opens Save As when no file is associated. Save As chooses a new destination and confirms replacement if it exists. Rename any existing Simulant `.theme` files to `.xml` to list them; the XML contents and role keys are unchanged. The floating editor scales with GUI zoom. Click the original hex preview to type or paste six RGB hex digits, optionally prefixed with #. Valid colours apply immediately. Palette edits survive closing the GUI, but are independent of DAW state, sound presets and HUE/SAT/LUM. HSL retains automation and reset/lock behaviour but is not MIDI-learnable.
 - **Power:** enable or bypass processing.
@@ -323,13 +323,15 @@ Routing changes fade towards the gated input over approximately 20 ms, apply the
 The complete sequencer supports:
 
 - 32 steps and 16 drag-and-drop target slots, with individual enable and depth.
-- Host Sync or Played MIDI triggering; Loop, Bounce, Reverse, Played and Random directions.
+- Host Sync or MIDI triggering; alphabetically listed Bounce, Loop, Once, Played, Random and Reverse directions. Once plays the selected range on MIDI note-on and then stops modulation and releases the gate.
 - Unipolar +, Bipolar and Unipolar - movement; Start/End, linked range, Attack, Release, Depth and Offset.
 - Generated waveforms, saved user sequences, colour adjustments and animated controls. Scroll WAVEFORM or USER to step through adjacent shapes or saved sequences. All dropdowns use the shared stepped wheel handler. The current choice remains selected; choose another item before reapplying the previous choice.
 - Off, Short, Long and Rest gate states, independent gate lengths, nudging and randomisation.
-- Gate routing: choose Input, Effect, Output or Off directly using the four amber radio options (no header). HOST SYNC, ANIMATE and BIPOLAR/UNIPOLAR use 8 px LEDs, while ON remains 10 px.
+- Gate routing: choose Input, Effect, Output or Off directly using the four amber radio options (no header). HOST SYNC (orange), ANIMATE and BIPOLAR/UNIPOLAR use 8 px LEDs, while ON remains green and 10 px. The 46 px SEQ button contains a separate 8 px green LED sharing the ON parameter; click the text to expand/collapse, or the LED to enable/disable.
 
-Drag an eligible parameter label to a target slot to assign it. User sequences use the `.simulantseq` extension; presets use `.simulantpreset`. Preset and host-state schema 27 replaces the earlier unreleased schemas; old development presets/states are rejected rather than migrated. Standalone sequence files store steps and gate settings, not target IDs, and retain their format.
+Scroll over a step to move its visible bar up or down in every polarity mode. Hover or adjust a step to see its number and value alongside the normal help. Hold Shift before dragging or scrolling a rotary, step or target depth for one-fifth movement; choices remain discrete. DEPTH and OFFSET are small bipolar knobs with 0% at centre. Negative DEPTH contracts towards neutral; positive DEPTH expands each step towards full magnitude, without rewriting the pattern. Returning DEPTH to 0% restores the original shape (with OFFSET at 0%).
+
+Drag an eligible parameter label to a target slot to assign it. User sequences use the `.simulantseq` extension; presets use `.simulantpreset`. Preset and host-state schema 29 replaces the earlier unreleased schemas; old development presets/states are rejected rather than migrated. Standalone sequence files store steps and gate settings, not target IDs, and retain their format.
 
 ### Portable data
 
@@ -339,7 +341,7 @@ The running plugin creates its data directory beside its VST3 file or bundle. Th
 
 MIDI Learn and existing assignments remain available when the plug-in’s own Power switch is off, as long as the host delivers MIDI CC messages. Native host bypass is separate; CCs are also captured in the bypass callback when the host invokes it. A host that suspends processing or stops forwarding MIDI while bypassed cannot be controlled by the plug-in.
 
-Click the MIDI socket beside Random, left-click an outlined parameter, then move a hardware MIDI CC control. The CC badge appears at the bottom centre of its outline. Right-click an outlined parameter to clear its assignment. Click the MIDI icon again to leave Learn mode. Mappings remain active with the editor closed and are saved independently of presets in `Simulant_Data/Settings/MidiLearn.ini`. The host must deliver MIDI CC messages to the plug-in.
+Click the MIDI socket beside Random, left-click an outlined parameter, then move a hardware MIDI CC control. The CC badge appears at the bottom centre of its outline. Right-click an outlined parameter to clear its assignment. Click the MIDI icon again to leave Learn mode. Mappings remain active with the editor closed and are stored only in each plugin instance’s DAW project state, not in effect presets or global settings. New instances and earlier states without a map start unassigned; old global MidiLearn.ini mappings are not imported. The header SEQ and expanded ON LEDs share one mapping with separate outlines. The cursor is a hand only inside supported target outlines. The host must deliver MIDI CC messages to the plug-in.
 
 
 For the shared 32-step sequencer, enable SEQ and MIDI Learn, then click the outlined STEPS arrow pair or GATE arrow pair and move a hardware control transmitting absolute MIDI CC values (0–127). Each pair has its own CC assignment. Every increase of one CC unit rotates right by one cell; every decrease of one rotates left by one cell. Larger changes rotate by the exact signed difference, wrapping across all 32 cells, even when intermediate messages arrive between updates. STEPS rotates values only; GATE rotates gate states only. Learning establishes the starting position without rotating the pattern; restored mappings use the first received value as their starting position. Mappings work with the editor closed while the host forwards MIDI. Right-click either outlined pair to clear it. Other MIDI controls remain unchanged. Relative encoder modes are not supported for these nudges; configure the controller or host to send absolute CC values.
@@ -368,7 +370,7 @@ Place the project at `_Projects\Simulant` beside `_Projects\_Tools`. Keep `Resou
 
 Save your PHI session before building. Double-click `- Build.bat`; it forcibly closes any running `PolyHostInterface.exe` instance before building, so unsaved host changes may be lost. Close other VST3 hosts normally if they are using Simulant. The script expects:
 
-- CMake at `_Projects\_Tools\cmake\_4.4.2\bin\cmake.exe`
+- CMake at `_Projects\_Tools\cmake\_4.5.1\bin\cmake.exe`
 - JUCE 9.0.4 at `_Projects\_Tools\JUCE\_9.0.4`
 - Visual Studio Community 2026 x64
 
@@ -376,7 +378,7 @@ The portable binary is written to `dist\Simulant.vst3`. If the build fails, send
 
 ## Testing
 
-- Build and check that the host identifies the plugin as Simulant v1.32.0, separately from the other suite plugins.
+- Build and check that the host identifies the plugin as Simulant v1.32.1, separately from the other suite plugins.
 - Load the default patch: with all modules off, OUT at 0 dB and the sequencer/gate inactive, the mono/stereo signal should pass unchanged. Test Power and MIX/OUT.
 - Select all fourteen module panels, switch several independent LEDs on/off, and verify the states survive preset save/load and host automation. Check identical functional help over each selector and its LED. TAPE, VINYL, VHS, MOTION, WEAR, NOISE, DIGITAL, TONE, DYNAMICS, SPACE, ECHO, PLAYBACK and TAPESTOP implement audio processing; ROUTING edits the signal chain.
 - With global MIX at 100%, test TAPESTOP STOP/START, retriggers, signed pitch speed, independent filter/volume, point addition/removal/curvature, local blend, character controls, Mute At, Full Speed Mute, host sync and 64-step Play pattern. Verify the nine Transport modulation targets, MIDI Learn, preset roundtrip and normal shutdown.

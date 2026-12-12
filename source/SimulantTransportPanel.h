@@ -43,11 +43,43 @@ private:
         {
             return constrain ? constrain(attemptedValue) : attemptedValue;
         }
-        void mouseDown(const juce::MouseEvent& event) override { middle = event.mods.isMiddleButtonDown(); if (middle) { if (reset) reset(true); } else juce::Slider::mouseDown(event); }
+        void mouseDown(const juce::MouseEvent& event) override
+        {
+            middle = event.mods.isMiddleButtonDown();
+            if (middle) { if (reset) reset(true); return; }
+            if (normalDragSensitivity > 0) setMouseDragSensitivity(normalDragSensitivity);
+            normalDragSensitivity = 0;
+            if (event.mods.isLeftButtonDown() && event.mods.isShiftDown())
+            {
+                normalDragSensitivity = getMouseDragSensitivity();
+                setMouseDragSensitivity(normalDragSensitivity * 5);
+            }
+            juce::Slider::mouseDown(event);
+        }
         void mouseDrag(const juce::MouseEvent& event) override { if (!middle) juce::Slider::mouseDrag(event); }
-        void mouseUp(const juce::MouseEvent& event) override { if (!middle) juce::Slider::mouseUp(event); middle = false; }
+        void mouseUp(const juce::MouseEvent& event) override
+        {
+            if (!middle) juce::Slider::mouseUp(event);
+            middle = false;
+            if (normalDragSensitivity > 0)
+            {
+                setMouseDragSensitivity(normalDragSensitivity);
+                normalDragSensitivity = 0;
+            }
+        }
+        void mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override
+        {
+            auto adjusted = wheel;
+            if (event.mods.isShiftDown())
+            {
+                adjusted.deltaX *= 0.2f;
+                adjusted.deltaY *= 0.2f;
+            }
+            juce::Slider::mouseWheelMove(event, adjusted);
+        }
         void mouseDoubleClick(const juce::MouseEvent& event) override { if (event.mods.isLeftButtonDown() && !event.mods.isMiddleButtonDown() && !event.mods.isRightButtonDown() && reset) reset(false); }
     private: bool middle = false;
+        int normalDragSensitivity = 0;
     };
     class TargetLabel final : public juce::Label
     {
