@@ -1,4 +1,4 @@
-## v1.32.1 — Shared sequencer, precision and MIDI state (2026-12-12)
+## v1.33.0 — Shared sequencer, precision and MIDI state (2026-12-12)
 
 - Port Template v0.1.57 positive/negative non-destructive DEPTH and OFFSET, small centre-origin bipolar knobs, aligned headings and 0% neutral readouts.
 - Add step wheel and Shift precision editing, live step value help, standard arrow cursor and consistent visible movement in all polarities; apply native Shift rotary precision to main, browser, sequencer and TAPESTOP knobs and target-depth controls.
