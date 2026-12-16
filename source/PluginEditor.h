@@ -217,6 +217,10 @@ private:
         void setThemePalette(const templateTheme::Palette& palette);
         const templateTheme::Palette& getThemePalette() const noexcept override { return *componentPalette; }
         juce::Label* createSliderTextBox(juce::Slider&) override;
+        void drawLabel(juce::Graphics&, juce::Label&) override;
+        void drawComboBox(juce::Graphics&, int, int, bool, int, int, int, int, juce::ComboBox&) override;
+        void positionComboBoxText(juce::ComboBox&, juce::Label&) override;
+        void drawComboBoxTextWhenNothingSelected(juce::Graphics&, juce::ComboBox&, juce::Label&) override;
         juce::Font getPopupMenuFont() override;
         void getIdealPopupMenuSectionHeaderSizeWithOptions(const juce::String&, int, int&, int&, const juce::PopupMenu::Options&) override;
         juce::Font getComboBoxFont(juce::ComboBox&) override;
@@ -265,6 +269,7 @@ private:
     juce::Component content;
     juce::ToggleButton componentThemeButton;
     std::unique_ptr<templateTheme::ComponentThemeEditor> componentThemeEditor;
+    std::uint64_t observedThemeRevision = 0;
     std::vector<std::unique_ptr<Dial>> dials;
     std::array<Dial*, simulantfx::tape::count> tapeDials {};
     std::array<Dial*, simulantfx::vinyl::count> vinylDials {};
@@ -366,7 +371,8 @@ private:
     juce::ToggleButton sequencerButton { "SEQ" };
     juce::ToggleButton sequencerPowerButton;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> sequencerPowerAttachment;
-    std::unique_ptr<SequencerPanel> sequencerPanel;
+    std::array<std::unique_ptr<SequencerPanel>, simulantfx::sequencer::bankCount> sequencerPanels;
+    SequencerPanel* sequencerPanel = nullptr;
     std::unique_ptr<MidiLearnOverlay> midiLearnOverlay;
     void setMidiLearnOpen(bool);
     std::unique_ptr<FolderTreeItem> presetFolderRoot;

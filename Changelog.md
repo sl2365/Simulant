@@ -1,3 +1,25 @@
+## v1.34.2 — Global complete theme recall (2026-12-16)
+
+- Make the full active theme global across Simulant instances. Persist all component colours, THEME position, Hide Bar and the associated named file together in a separate active-theme snapshot, restoring it in preference to the explicit default.
+- Synchronise open editors from the shared theme and reload changed snapshots from other host processes. Debounce automatic active-theme writes and flush on editor closure; explicit named/default theme writes remain separate.
+- Remove the v1.34.1 instance-specific Hide Bar state, ignore legacy host metadata and default missing fields when loading older themes so unrelated themes and DAW projects cannot mix visual settings.
+- Preserve the existing interface, DSP, sequencers, Gate, MIDI mappings, project zoom and schema 30 effect state.
+
+## v1.34.1 — Hide Bar host-session recall (2026-12-16)
+
+- Persist Hide Bar in the per-instance host state alongside zoom and MIDI mappings while retaining existing theme XML saving and loading.
+- Restore a valid session flag ahead of the default theme, preserve current visibility in older sessions without it, keep effect presets independent, and refresh the open editor immediately on its timer.
+- Notify the host of user changes to the flag, including theme loads and Reset all. No changes to the sequencer, Gate, effect DSP, parameters, layout or preset schema.
+
+## v1.34.0 — Template v0.1.80 Sequencer, Gate and Theme (2026-12-16)
+
+- Adopt the shared three-bank sequencer, exact panel geometry, independent bank colours and power, per-target Depth/Phase, assignment ownership and Move/Keep, Sine initial waveform selection, and shared dropdown style.
+- Port the independent SEQ 1-clocked Gate, sample-by-sample two-stage attack/release and route envelopes, GT ATT/GT REL controls, coherent playhead snapshot, disabled styling and Gate-only operation.
+- Maintain instance-local MIDI Learn with added bank and target controls. Preserve the 212 existing target choices and append 14 destinations; schema 30 accepts the verified schema 29 catalogue, fills missing fields from the complete factory snapshot, and retains original preset files.
+- Automatically create a missing Default/INIT preset from the factory snapshot; leave any existing INIT intact.
+- Prefer background.png with legacy JPG fallback; use the exact Template full-range artwork/gradient fade and outline-free bar, with Hide Bar. Save the THEME position and Hide Bar in theme XML and defaults. Preserve product grey gradients and custom component mapping.
+- Retain Simulant's effect engines, TapeStopper Play sequencer, identity and separate resource files. Update the user's revised README in place. Shared math/ownership comparisons were checked separately; Windows JUCE build, actual GUI comparison and DAW audio checks remain outstanding.
+
 ## v1.33.0 — Shared sequencer, precision and MIDI state (2026-12-12)
 
 - Port Template v0.1.57 positive/negative non-destructive DEPTH and OFFSET, small centre-origin bipolar knobs, aligned headings and 0% neutral readouts.

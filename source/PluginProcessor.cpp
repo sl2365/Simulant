@@ -2,6 +2,8 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "InterfaceStateLogic.h"
+#include "PresetStateCompatibility.h"
+#include <charconv>
 #include <cmath>
 #include <algorithm>
 
@@ -30,21 +32,25 @@ SimulantAudioProcessor::SimulantAudioProcessor()
       transport(*this, parameters)
 {
     bindParameterPointers();
+    sequencerDisplaySteps.store(0, std::memory_order_relaxed);
     for (auto& value : sequencerAnimatedNormalised)
         value.store(-1.0f, std::memory_order_relaxed);
     parameters.state.setProperty("schemaVersion", stateSchemaVersion, nullptr);
+    for (int bank = 0; bank < simulantfx::sequencer::bankCount; ++bank)
+        parameters.state.setProperty("waveform" + juce::String(bank + 1),
+            static_cast<int>(simulantfx::sequencer::Waveform::sine), nullptr);
+    factoryParameterState = parameters.copyState();
+    writeRoutingState(factoryParameterState);
+    transport.normaliseManualGateForSave(factoryParameterState);
     setSavedParameterState(parameters.copyState());
     getSettingsDirectory().createDirectory();
-    themeSettings = getSettingsDirectory();
-    if (themeSettings.createDirectory().failed() || !themeSettings.hasWriteAccess())
-        themeSettings = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-            .getChildFile("Dead Channel Audio").getChildFile(juce::String(JucePlugin_Name) + "_Data")
-            .getChildFile("Settings");
-    themeSettings.createDirectory();
-    templateTheme::readTheme(themeSettings.getChildFile("Theme.xml"), componentColours);
+    // Initialise once, before any editor exists; subsequent instances do not
+    // reload defaults into the already active theme.
+    (void) sharedTheme();
     initialiseInterfaceState();
     setSavedParameterState(parameters.copyState());
     getPresetsDirectory().createDirectory();
+    ensureInitPreset();
     getSequencesDirectory().createDirectory();
     for (auto& event : midiIncoming) event.store(0, std::memory_order_relaxed);
     for (auto& first : midiFirstValue) first.store(0, std::memory_order_relaxed);
@@ -55,13 +61,25 @@ SimulantAudioProcessor::~SimulantAudioProcessor()
 {
     midiCaptureEnabled.store(false, std::memory_order_release);
     stopTimer();
-    for (const auto* id : colourIds) parameters.removeParameterListener(id, this);
 }
 
 
+templateTheme::SharedThemeStore& SimulantAudioProcessor::sharedTheme()
+{
+    static templateTheme::SharedThemeStore theme([] {
+        auto directory = getSettingsDirectory();
+        if (directory.createDirectory().failed() || !directory.hasWriteAccess())
+            directory = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+                .getChildFile("Dead Channel Audio").getChildFile(juce::String(JucePlugin_Name) + "_Data")
+                .getChildFile("Settings");
+        directory.createDirectory();
+        return directory;
+    }());
+    return theme;
+}
+
 void SimulantAudioProcessor::initialiseInterfaceState()
 {
-    for (size_t i = 0; i < colourIds.size(); ++i) colourValues[i] = parameters.getRawParameterValue(colourIds[i]);
     const auto settings = getSettingsDirectory();
     const auto zoomFile = settings.getChildFile("ZoomDefault.txt");
     if (zoomFile.existsAsFile())
@@ -73,32 +91,7 @@ void SimulantAudioProcessor::initialiseInterfaceState()
             if (value >= 75 && value <= 300) setInstanceZoom(value);
         }
     }
-    const auto xml = juce::XmlDocument::parse(settings.getChildFile("SequencerColour.xml"));
-    if (xml != nullptr && xml->hasTagName("SequencerColour"))
-    {
-        std::array<float, 3> values {};
-        bool valid = true;
-        for (size_t i = 0; i < values.size(); ++i)
-        {
-            const auto value = xml->getDoubleAttribute(colourIds[i], -1.0);
-            valid = valid && std::isfinite(value) && value >= (i == 2 ? 0.2 : 0.0) && value <= 1.0;
-            values[i] = static_cast<float>(value);
-        }
-        if (valid)
-        {
-            for (size_t i = 0; i < values.size(); ++i)
-            {
-                auto* param = parameters.getParameter(colourIds[i]);
-                const auto normalised = param->convertTo0to1(values[i]);
-                param->setValueNotifyingHost(normalised);
-                defaultColour[i].store(param->convertFrom0to1(normalised));
-            }
-            hasDefaultColour.store(true);
-            colourMatches.store(true);
-            colourLocked.store(true);
-        }
-    }
-    for (const auto* id : colourIds) parameters.addParameterListener(id, this);
+
 }
 
 void SimulantAudioProcessor::saveDefaultZoom() const
@@ -106,78 +99,30 @@ void SimulantAudioProcessor::saveDefaultZoom() const
     getSettingsDirectory().getChildFile("ZoomDefault.txt").replaceWithText(juce::String(getInstanceZoom()));
 }
 
-bool SimulantAudioProcessor::matchesDefaultColour() const noexcept
-{
-    if (!hasDefaultColour.load()) return false;
-    for (size_t i = 0; i < colourIds.size(); ++i)
-        if (std::abs(colourValues[i]->load() - defaultColour[i].load()) > 0.00049f)
-            return false;
-    return true;
-}
-
-void SimulantAudioProcessor::parameterChanged(const juce::String& changedId, float newValue)
-{
-    if (restoringColour.load()) return;
-    // APVTS does not guarantee a raw-value read for the changing parameter
-    // inside its listener; use the callback value for that parameter.
-    bool match = hasDefaultColour.load();
-    for (size_t i = 0; i < colourIds.size() && match; ++i)
-        match = std::abs((changedId == colourIds[i] ? newValue : colourValues[i]->load()) - defaultColour[i].load()) <= 0.00049f;
-    const bool previous = colourMatches.exchange(match);
-    colourLocked.store(dca::interfaceState::colourLockAfterChange(colourLocked.load(), previous, match));
-}
-
-void SimulantAudioProcessor::toggleSequencerColourLock()
-{
-    if (colourLocked.load()) { colourLocked.store(false); return; }
-    juce::XmlElement xml("SequencerColour");
-    std::array<float, 3> values {};
-    for (size_t i = 0; i < colourIds.size(); ++i)
-    {
-        values[i] = colourValues[i]->load();
-        xml.setAttribute(colourIds[i], static_cast<double>(values[i]));
-    }
-    const juce::TemporaryFile file(getSettingsDirectory().getChildFile("SequencerColour.xml"));
-    if (!file.getFile().replaceWithText(xml.toString()) || !file.overwriteTargetFileWithTemporary()) return;
-    for (size_t i = 0; i < values.size(); ++i) defaultColour[i].store(values[i]);
-    hasDefaultColour.store(true);
-    colourMatches.store(true);
-    colourLocked.store(true);
-}
-
-void SimulantAudioProcessor::applyLockedColour(juce::ValueTree& state)
+void SimulantAudioProcessor::stripInstanceProperties(juce::ValueTree& state)
 {
     // Presets never carry instance-only UI state, even if externally edited.
     state.removeProperty("instanceZoom", nullptr);
-    state.removeProperty("sequencerColourLocked", nullptr);
-    if (!colourLocked.load() || !hasDefaultColour.load()) return;
-    for (int n = 0; n < state.getNumChildren(); ++n)
-    {
-        auto child = state.getChild(n);
-        for (size_t i = 0; i < colourIds.size(); ++i)
-            if (child.getProperty("id").toString() == colourIds[i])
-                child.setProperty("value", defaultColour[i].load(), nullptr);
-    }
+    state.removeProperty("hideBar", nullptr); // Ignore obsolete v1.34.1 host metadata.
 }
 
 namespace
 {
 bool isSequencerNudge(const juce::String& id)
 {
-    return id == "sequencerStepNudge" || id == "sequencerGateNudge";
+    return simulantfx::sequencer::baseId(id) == "sequencerStepNudge" || id == "sequencerGateNudge";
 }
 }
 
 bool SimulantAudioProcessor::isMidiLearnTarget(const juce::String& id) const
 {
-    for (const auto* colourId : colourIds)
-        if (id == colourId) return false;
-    return id == "sequencerWaveform" || id == "sequencerUserSequence"
+    if (simulantfx::sequencer::isTargetAssignmentId(id)) return false;
+    return simulantfx::sequencer::baseId(id) == "sequencerWaveform" || simulantfx::sequencer::baseId(id) == "sequencerUserSequence"
         || isSequencerNudge(id) || parameters.getParameter(id) != nullptr;
 }
 
 // Called only on the message thread, by either the editor arrows or MIDI.
-void SimulantAudioProcessor::nudgeSequencerPattern(bool gates, int displacement)
+void SimulantAudioProcessor::nudgeSequencerPattern(bool gates, int displacement, int bank)
 {
     constexpr int count = simulantfx::sequencer::stepCount;
     if (displacement % count == 0) return;
@@ -188,7 +133,7 @@ void SimulantAudioProcessor::nudgeSequencerPattern(bool gates, int displacement)
         const auto index = static_cast<std::size_t>(i);
         cells[index] = parameters.getParameter(gates
             ? simulantfx::sequencer::gateStepParameterId(i)
-            : simulantfx::sequencer::stepParameterId(i));
+            : simulantfx::sequencer::stepParameterId(i, bank));
         if (cells[index] == nullptr) return;
         values[index] = cells[index]->convertFrom0to1(cells[index]->getValue());
     }
@@ -212,24 +157,28 @@ juce::Array<juce::File> SimulantAudioProcessor::listUserSequences()
     return files;
 }
 
-void SimulantAudioProcessor::selectWaveform(int index, bool force)
+void SimulantAudioProcessor::selectWaveform(int index, bool force, int bank)
 {
-    if (!juce::isPositiveAndBelow(index, 14) || (!force && selectedWaveform == index)) return;
-    const bool bipolar = parameters.getRawParameterValue("sequencerBipolar")->load() >= 0.5f;
+    const juce::ScopedLock lock(midiStateLock);
+    if (!juce::isPositiveAndBelow(index, 14) || (!force && selectedWaveforms[static_cast<size_t>(bank)] == index)) return;
+    const bool bipolar = parameters.getRawParameterValue(simulantfx::sequencer::bankId("sequencerBipolar", bank))->load() >= 0.5f;
     const auto values = simulantfx::sequencer::makeWaveform(static_cast<simulantfx::sequencer::Waveform>(index), bipolar);
     for (int step = 0; step < simulantfx::sequencer::stepCount; ++step)
-        if (auto* p = parameters.getParameter(simulantfx::sequencer::stepParameterId(step)))
+        if (auto* p = parameters.getParameter(simulantfx::sequencer::stepParameterId(step, bank)))
         {
             p->beginChangeGesture();
             p->setValueNotifyingHost(p->convertTo0to1(values[static_cast<size_t>(step)]));
             p->endChangeGesture();
         }
-    selectedWaveform = index;
+    selectedWaveforms[static_cast<size_t>(bank)] = index;
+    selectedUserSequences[static_cast<size_t>(bank)] = juce::File();
+    parameters.state.setProperty("waveform" + juce::String(bank + 1), index, nullptr);
 }
 
-bool SimulantAudioProcessor::selectUserSequence(const juce::File& file, bool force)
+bool SimulantAudioProcessor::selectUserSequence(const juce::File& file, bool force, int bank)
 {
-    if (!force && file == selectedUserSequence) return true;
+    const juce::ScopedLock lock(midiStateLock);
+    if (!force && file == selectedUserSequences[static_cast<size_t>(bank)]) return true;
     if (!file.existsAsFile() || file.getParentDirectory() != getSequencesDirectory()) return false;
     const auto xml = juce::XmlDocument::parse(file);
     if (xml == nullptr || !xml->hasTagName("SimulantSequence")) return false;
@@ -245,25 +194,32 @@ bool SimulantAudioProcessor::selectUserSequence(const juce::File& file, bool for
     };
     if (xml->hasAttribute("gateShort")) set("sequencerGateShortLength", xml->getDoubleAttribute("gateShort", 0.5));
     if (xml->hasAttribute("gateLong")) set("sequencerGateLongLength", xml->getDoubleAttribute("gateLong", 0.9));
+    if (xml->hasAttribute("gateAttack")) set("sequencerGateAttack", xml->getDoubleAttribute("gateAttack", 2.0));
+    if (xml->hasAttribute("gateRelease")) set("sequencerGateRelease", xml->getDoubleAttribute("gateRelease", 2.0));
     for (auto* stepElement : xml->getChildWithTagNameIterator("Step"))
     {
         const int step = stepElement->getIntAttribute("index", -1);
         if (!juce::isPositiveAndBelow(step, simulantfx::sequencer::stepCount)) continue;
-        set(simulantfx::sequencer::stepParameterId(step), stepElement->getDoubleAttribute("value", 1.0));
+        set(simulantfx::sequencer::stepParameterId(step, bank), stepElement->getDoubleAttribute("value", 1.0));
         if (stepElement->hasAttribute("gate")) set(simulantfx::sequencer::gateStepParameterId(step), stepElement->getDoubleAttribute("gate", static_cast<int>(simulantfx::sequencer::GateStepMode::rest)));
     }
-    selectedUserSequence = file;
+    selectedUserSequences[static_cast<size_t>(bank)] = file;
+    selectedWaveforms[static_cast<size_t>(bank)] = -1;
+    parameters.state.setProperty("waveform" + juce::String(bank + 1), -1, nullptr);
     return true;
 }
 
 void SimulantAudioProcessor::dispatchMidiValue(const juce::String& id, int value)
 {
-    if (id == "sequencerWaveform") { selectWaveform(dca::interfaceState::ccIndex(value, 14)); return; }
-    if (id == "sequencerUserSequence")
+    if (simulantfx::sequencer::isTargetAssignmentId(id)) return;
+    const int bank = simulantfx::sequencer::bankForId(id);
+    const auto base = simulantfx::sequencer::baseId(id);
+    if (base == "sequencerWaveform") { selectWaveform(dca::interfaceState::ccIndex(value, 14), false, bank); return; }
+    if (base == "sequencerUserSequence")
     {
         const auto files = listUserSequences();
-        if (!files.isEmpty()) selectUserSequence(files[dca::interfaceState::ccIndex(value, files.size())]);
-        else selectedUserSequence = juce::File();
+        if (!files.isEmpty()) selectUserSequence(files[dca::interfaceState::ccIndex(value, files.size())], false, bank);
+        else selectedUserSequences[static_cast<size_t>(bank)] = juce::File();
         return;
     }
     if (auto* p = parameters.getParameter(id))
@@ -459,7 +415,7 @@ void SimulantAudioProcessor::timerCallback()
                 const int shift = dca::interfaceState::absoluteNudgeDelta(
                     before, static_cast<int>(event & 0x7f));
                 if (shift != 0)
-                    nudgeSequencerPattern(midiMapping[cc] == "sequencerGateNudge", shift);
+                    nudgeSequencerPattern(midiMapping[cc] == "sequencerGateNudge", shift, simulantfx::sequencer::bankForId(midiMapping[cc]));
                 continue;
             }
             if (midiMapping[cc].isEmpty()) continue;
@@ -515,6 +471,32 @@ juce::File SimulantAudioProcessor::getSequencesDirectory()
     return getDataDirectory().getChildFile("Sequences");
 }
 
+// Construct INIT from the immutable factory snapshot, not the current patch.
+void SimulantAudioProcessor::ensureInitPreset() const
+{
+    static juce::CriticalSection creationLock;
+    const juce::ScopedLock lock(creationLock);
+    const auto folder = getPresetsDirectory().getChildFile("Default");
+    if (folder.createDirectory().failed()) return;
+    const auto target = folder.getChildFile("INIT.simulantpreset");
+    if (target.exists()) return;
+    auto state = factoryParameterState.createCopy();
+    if (auto xml = state.createXml())
+    {
+        const juce::TemporaryFile temp(target);
+        if (temp.getFile().replaceWithText(xml->toString()) && !target.exists())
+        {
+#if JUCE_WINDOWS
+            // Do not replace an INIT created concurrently by a different host.
+            ::MoveFileW(temp.getFile().getFullPathName().toWideCharPointer(),
+                        target.getFullPathName().toWideCharPointer());
+#else
+            temp.overwriteTargetFileWithTemporary();
+#endif
+        }
+    }
+}
+
 juce::Result SimulantAudioProcessor::savePresetToFile(
     const juce::File& presetFile)
 {
@@ -529,9 +511,15 @@ juce::Result SimulantAudioProcessor::savePresetToFile(
     if (! parent.isDirectory() && parent.createDirectory().failed())
         return juce::Result::fail("The preset folder could not be created.");
 
+    const juce::ScopedLock lock(midiStateLock);
     auto state = parameters.copyState();
     writeRoutingState(state);
     transport.normaliseManualGateForSave(state);
+    stripInstanceProperties(state);
+    for (int i = state.getNumChildren(); --i >= 0;)
+        if (state.getChild(i).hasType("MidiLearnMappings")) state.removeChild(i, nullptr);
+    if (!validateSequencerTargetState(state))
+        return juce::Result::fail("Invalid sequencer targets: each parameter may be assigned only once.");
     state.setProperty("schemaVersion", stateSchemaVersion, nullptr);
     state.removeProperty("currentPresetPath", nullptr);
     const auto xml = state.createXml();
@@ -549,6 +537,23 @@ juce::Result SimulantAudioProcessor::savePresetToFile(
     return juce::Result::ok();
 }
 
+juce::Result SimulantAudioProcessor::completeCompatibleState(juce::ValueTree& state, bool hostState)
+{
+    using namespace simulantfx::sequencer;
+    const auto routing = state.getProperty("routingOrder", factoryParameterState.getProperty("routingOrder"));
+    const auto result = dca::presetState::complete(state, factoryParameterState, parameters,
+        stateSchemaVersion, bankCount, targetSlotCount, static_cast<int>(Waveform::sine),
+        [](int schema)
+        {
+            if (schema == stateSchemaVersion) return static_cast<int>(targets.size());
+            if (schema == 29) return legacyTargetCount;
+            return -1;
+        },
+        isTargetAssignmentId, targetParameterId, juce::Identifier("instanceZoom"), hostState);
+    if (result.wasOk()) state.setProperty("routingOrder", routing, nullptr);
+    return result;
+}
+
 juce::Result SimulantAudioProcessor::loadPresetFromFile(
     const juce::File& presetFile)
 {
@@ -564,29 +569,29 @@ juce::Result SimulantAudioProcessor::loadPresetFromFile(
     if (xml == nullptr || ! xml->hasTagName("SimulantParameters"))
         return juce::Result::fail("This is not a Simulant preset.");
     auto restored = juce::ValueTree::fromXml(*xml);
-    if (static_cast<int>(restored.getProperty("schemaVersion", 0))
-        != stateSchemaVersion)
-        return juce::Result::fail(
-            "This preset does not use the current Simulant schema.");
+    if (const auto completed = completeCompatibleState(restored, false); completed.failed())
+        return completed;
+
+    if (!validateSequencerTargetState(restored))
+        return juce::Result::fail("Invalid sequencer targets: each parameter may be assigned only once.");
 
     restored.removeProperty("currentPresetPath", nullptr);
     for (int i = restored.getNumChildren(); --i >= 0;)
         if (restored.getChild(i).hasType("MidiLearnMappings"))
             restored.removeChild(i, nullptr);
-    applyLockedColour(restored);
-    const bool wasLocked = colourLocked.load();
-    const bool previouslyMatched = colourMatches.load();
-    restoringColour.store(true);
+    stripInstanceProperties(restored);
+    const juce::ScopedLock lock(midiStateLock);
     setSavedParameterState(restored);
     parameters.replaceState(restored);
-    const bool nowMatches = matchesDefaultColour();
-    colourMatches.store(nowMatches);
-    colourLocked.store(wasLocked || (nowMatches && !previouslyMatched));
-    restoringColour.store(false);
-    restoreRoutingState(restored);
-    transport.refreshManualGateAfterStateLoad();
+    for (int bank = 0; bank < simulantfx::sequencer::bankCount; ++bank)
+    {
+        selectedWaveforms[static_cast<size_t>(bank)] = juce::jlimit(-1, 13, static_cast<int>(restored.getProperty("waveform" + juce::String(bank + 1), 4)));
+        selectedUserSequences[static_cast<size_t>(bank)] = juce::File();
+    }
     parameters.state.setProperty(
         "currentPresetPath", presetFile.getFullPathName(), nullptr);
+    restoreRoutingState(restored);
+    transport.refreshManualGateAfterStateLoad();
     return juce::Result::ok();
 }
 
@@ -641,6 +646,15 @@ SimulantAudioProcessor::createParameterLayout()
         {
             return text.getFloatValue() * 0.01f;
         });
+    const auto targetPhaseAttributes = juce::AudioParameterFloatAttributes()
+        .withStringFromValueFunction([](float value, int)
+        {
+            return juce::String(juce::roundToInt(value * 360.0f)) + juce::String::fromUTF8("\xc2\xb0");
+        })
+        .withValueFromStringFunction([](const juce::String& text)
+        {
+            return text.getFloatValue() / 360.0f;
+        });
     const auto sequencerDepthOffsetAttributes = juce::AudioParameterFloatAttributes()
         .withStringFromValueFunction([](float value, int)
         {
@@ -675,83 +689,86 @@ SimulantAudioProcessor::createParameterLayout()
     layout.push_back(std::make_unique<APB>(
         juce::ParameterID(ParameterIds::bypass, 1), "Internal Bypass", false));
 
-    layout.push_back(std::make_unique<APB>(
-        juce::ParameterID("sequencerEnabled", 1), "Sequencer Enabled", true));
-    layout.push_back(std::make_unique<APB>(
-        juce::ParameterID("sequencerHostSync", 1), "Sequencer Host Sync", true));
-    layout.push_back(std::make_unique<APC>(
-        juce::ParameterID("sequencerRate", 1), "Sequencer Rate",
-        juce::StringArray { "1/128", "1/64T", "1/64", "1/32T", "1/32",
-            "1/16T", "1/16", "1/8T", "1/8", "1/4T", "1/4", "1/2T",
-            "1/2", "1/1" }, 6));
-    layout.push_back(std::make_unique<API>(
-        juce::ParameterID("sequencerStart", 1), "Sequencer Start", 1,
-        simulantfx::sequencer::stepCount - 1, 1));
-    layout.push_back(std::make_unique<API>(
-        juce::ParameterID("sequencerEnd", 1), "Sequencer End", 2,
-        simulantfx::sequencer::stepCount, simulantfx::sequencer::stepCount));
-    layout.push_back(std::make_unique<APB>(
-        juce::ParameterID("sequencerRangeLink", 1),
-        "Sequencer Range Link", false));
-    layout.push_back(std::make_unique<APC>(
-        juce::ParameterID("sequencerDirection", 1), "Sequencer Direction",
-        juce::StringArray { "Loop", "Bounce", "Reverse", "Played", "Random", "Once" },
-        0));
-    layout.push_back(std::make_unique<APB>(
-        juce::ParameterID("sequencerBipolar", 1), "Sequencer Bipolar", false));
-    layout.push_back(std::make_unique<APB>(
-        juce::ParameterID("sequencerUnipolarNegative", 1),
-        "Sequencer Unipolar Negative", false));
-    layout.push_back(std::make_unique<APF>(
-        juce::ParameterID("sequencerAttack", 1), "Sequencer Attack",
-        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f,
-        targetDepthAttributes));
-    layout.push_back(std::make_unique<APF>(
-        juce::ParameterID("sequencerRelease", 1), "Sequencer Release",
-        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f,
-        targetDepthAttributes));
-    layout.push_back(std::make_unique<APF>(
-        juce::ParameterID("sequencerPeak", 1), "Sequencer Depth",
-        juce::NormalisableRange<float>(-1.0f, 1.0f, 0.001f), 0.0f,
-        sequencerDepthOffsetAttributes));
-    layout.push_back(std::make_unique<APF>(
-        juce::ParameterID("sequencerMove", 1), "Sequencer Offset",
-        juce::NormalisableRange<float>(-1.0f, 1.0f, 0.001f), 0.0f,
-        sequencerDepthOffsetAttributes));
-    layout.push_back(std::make_unique<APF>(
-        juce::ParameterID("sequencerHue", 1), "Sequencer Hue",
-        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.5f));
-    layout.push_back(std::make_unique<APF>(
-        juce::ParameterID("sequencerSaturation", 1), "Sequencer Saturation",
-        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.5f));
-    layout.push_back(std::make_unique<APF>(
-        juce::ParameterID("sequencerLuminance", 1), "Sequencer Luminance",
-        juce::NormalisableRange<float>(0.2f, 1.0f, 0.001f), 0.5f));
-
-    for (int step = 0; step < simulantfx::sequencer::stepCount; ++step)
-        layout.push_back(std::make_unique<APF>(
-            juce::ParameterID(simulantfx::sequencer::stepParameterId(step), 1),
-            "Sequencer Step " + juce::String(step + 1),
-            juce::NormalisableRange<float>(0.0f, 1.0f, 0.0001f), 1.0f));
-
-    juce::StringArray targetNames { "None" };
-    for (const auto& target : simulantfx::sequencer::targets)
-        targetNames.add(target.displayName);
-    for (int slot = 0; slot < simulantfx::sequencer::targetSlotCount; ++slot)
+    layout.push_back(std::make_unique<APB>(juce::ParameterID("sequencerMasterEnabled", 1), "Sequencer Master Enabled", true));
+    const auto defaultSteps = simulantfx::sequencer::makeWaveform(simulantfx::sequencer::Waveform::sine, false);
+    for (int bank = 0; bank < simulantfx::sequencer::bankCount; ++bank)
     {
-        layout.push_back(std::make_unique<APC>(
-            juce::ParameterID(simulantfx::sequencer::targetParameterId(slot), 1),
-            "Sequencer Target " + juce::String(slot + 1), targetNames, 0));
+        const auto bankName = "SEQ " + juce::String(bank + 1);
         layout.push_back(std::make_unique<APB>(
-            juce::ParameterID(
-                simulantfx::sequencer::targetEnabledParameterId(slot), 1),
-            "Sequencer Target " + juce::String(slot + 1) + " Enabled", true));
+            juce::ParameterID(simulantfx::sequencer::bankId("sequencerEnabled", bank), 1), bankName + " Enabled", bank == 0));
+        layout.push_back(std::make_unique<APB>(
+            juce::ParameterID(simulantfx::sequencer::bankId("sequencerHostSync", bank), 1), bankName + " Host Sync", true));
+        layout.push_back(std::make_unique<APC>(
+            juce::ParameterID(simulantfx::sequencer::bankId("sequencerRate", bank), 1), bankName + " Rate",
+            juce::StringArray { "1/128", "1/64T", "1/64", "1/32T", "1/32",
+                "1/16T", "1/16", "1/8T", "1/8", "1/4T", "1/4", "1/2T",
+                "1/2", "1/1" }, 6));
+        layout.push_back(std::make_unique<API>(
+            juce::ParameterID(simulantfx::sequencer::bankId("sequencerStart", bank), 1), bankName + " Start", 1,
+            simulantfx::sequencer::stepCount - 1, 1));
+        layout.push_back(std::make_unique<API>(
+            juce::ParameterID(simulantfx::sequencer::bankId("sequencerEnd", bank), 1), bankName + " End", 2,
+            simulantfx::sequencer::stepCount, simulantfx::sequencer::stepCount));
+        layout.push_back(std::make_unique<APB>(
+            juce::ParameterID(simulantfx::sequencer::bankId("sequencerRangeLink", bank), 1),
+            bankName + " Range Link", false));
+        layout.push_back(std::make_unique<APC>(
+            juce::ParameterID(simulantfx::sequencer::bankId("sequencerDirection", bank), 1), bankName + " Direction",
+            juce::StringArray { "Forward", "Bounce", "Reverse", "Played", "Random", "Once" },
+            0));
+        layout.push_back(std::make_unique<APB>(
+            juce::ParameterID(simulantfx::sequencer::bankId("sequencerBipolar", bank), 1), bankName + " Bipolar", false));
+        layout.push_back(std::make_unique<APB>(
+            juce::ParameterID(simulantfx::sequencer::bankId("sequencerUnipolarNegative", bank), 1),
+            bankName + " Unipolar Negative", false));
         layout.push_back(std::make_unique<APF>(
-            juce::ParameterID(
-                simulantfx::sequencer::targetDepthParameterId(slot), 1),
-            "Sequencer Target " + juce::String(slot + 1) + " Depth",
-            juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 1.0f,
+            juce::ParameterID(simulantfx::sequencer::bankId("sequencerAttack", bank), 1), bankName + " Attack",
+            juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f,
             targetDepthAttributes));
+        layout.push_back(std::make_unique<APF>(
+            juce::ParameterID(simulantfx::sequencer::bankId("sequencerRelease", bank), 1), bankName + " Release",
+            juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f,
+            targetDepthAttributes));
+        layout.push_back(std::make_unique<APF>(
+            juce::ParameterID(simulantfx::sequencer::bankId("sequencerPeak", bank), 1), bankName + " Depth",
+            juce::NormalisableRange<float>(-1.0f, 1.0f, 0.001f), 0.0f,
+            sequencerDepthOffsetAttributes));
+        layout.push_back(std::make_unique<APF>(
+            juce::ParameterID(simulantfx::sequencer::bankId("sequencerMove", bank), 1), bankName + " Offset",
+            juce::NormalisableRange<float>(-1.0f, 1.0f, 0.001f), 0.0f,
+            sequencerDepthOffsetAttributes));
+        for (int step = 0; step < simulantfx::sequencer::stepCount; ++step)
+            layout.push_back(std::make_unique<APF>(
+                juce::ParameterID(simulantfx::sequencer::stepParameterId(step, bank), 1),
+                bankName + " Step " + juce::String(step + 1),
+                juce::NormalisableRange<float>(0.0f, 1.0f, 0.0001f), defaultSteps[static_cast<size_t>(step)]));
+
+        juce::StringArray targetNames { "None" };
+        for (const auto& target : simulantfx::sequencer::targets)
+            targetNames.add(target.displayName);
+        for (int slot = 0; slot < simulantfx::sequencer::targetSlotCount; ++slot)
+        {
+            layout.push_back(std::make_unique<APC>(
+                juce::ParameterID(simulantfx::sequencer::targetParameterId(slot, bank), 1),
+                bankName + " Target " + juce::String(slot + 1), targetNames, 0,
+                juce::AudioParameterChoiceAttributes().withAutomatable(false)));
+            layout.push_back(std::make_unique<APB>(
+                juce::ParameterID(
+                    simulantfx::sequencer::targetEnabledParameterId(slot, bank), 1),
+                bankName + " Target " + juce::String(slot + 1) + " Enabled", true));
+            layout.push_back(std::make_unique<APF>(
+                juce::ParameterID(
+                    simulantfx::sequencer::targetDepthParameterId(slot, bank), 1),
+                bankName + " Target " + juce::String(slot + 1) + " Depth",
+                juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 1.0f,
+                targetDepthAttributes));
+            layout.push_back(std::make_unique<APF>(
+                juce::ParameterID(simulantfx::sequencer::targetPhaseParameterId(slot, bank), 1),
+                bankName + " Target " + juce::String(slot + 1) + " Phase",
+                juce::NormalisableRange<float>(0.0f, 1.0f, 1.0f / 360.0f), 0.0f,
+                targetPhaseAttributes));
+        }
+
     }
 
     layout.push_back(std::make_unique<APF>(
@@ -773,6 +790,15 @@ SimulantAudioProcessor::createParameterLayout()
     layout.push_back(std::make_unique<APC>(
         juce::ParameterID("sequencerGateMode", 1), "Sequencer Gate Mode",
         juce::StringArray { "Input", "Effect", "Output", "Off" }, 0));
+
+    const auto gateTimeAttributes = juce::AudioParameterFloatAttributes()
+        .withLabel("ms")
+        .withStringFromValueFunction([](float value, int) { return juce::String(value, 1) + " ms"; })
+        .withValueFromStringFunction([](const juce::String& text) { return text.getFloatValue(); });
+    for (const auto* id : { "sequencerGateAttack", "sequencerGateRelease" })
+        layout.push_back(std::make_unique<APF>(juce::ParameterID(id, 1),
+            juce::String(id) == "sequencerGateAttack" ? "Gate Attack" : "Gate Release",
+            juce::NormalisableRange<float>(1.0f, 100.0f, 0.1f), 2.0f, gateTimeAttributes));
 
     juce::AudioProcessorValueTreeState::ParameterLayout combined(layout.begin(), layout.end());
     SimulantTransport::addParameters(combined);
@@ -1227,39 +1253,47 @@ void SimulantAudioProcessor::bindParameterPointers()
     raw.mix = bind(ParameterIds::mix);
     raw.output = bind(ParameterIds::output);
     raw.bypass = bind(ParameterIds::bypass);
-    raw.sequencerEnabled = bind("sequencerEnabled");
-    raw.sequencerHostSync = bind("sequencerHostSync");
-    raw.sequencerRate = bind("sequencerRate");
-    raw.sequencerStart = bind("sequencerStart");
-    raw.sequencerEnd = bind("sequencerEnd");
-    raw.sequencerDirection = bind("sequencerDirection");
-    raw.sequencerBipolar = bind("sequencerBipolar");
-    raw.sequencerUnipolarNegative = bind("sequencerUnipolarNegative");
-    raw.sequencerAttack = bind("sequencerAttack");
-    raw.sequencerRelease = bind("sequencerRelease");
-    raw.sequencerPeak = bind("sequencerPeak");
-    raw.sequencerMove = bind("sequencerMove");
+    masterSequencerEnabled = bind("sequencerMasterEnabled");
+    for (int bank = 0; bank < simulantfx::sequencer::bankCount; ++bank)
+    {
+        auto& bankRaw = bank == 0 ? raw : extraBanks[static_cast<size_t>(bank - 1)];
+        bankRaw.sequencerEnabled = bind(simulantfx::sequencer::bankId("sequencerEnabled", bank));
+        bankRaw.sequencerHostSync = bind(simulantfx::sequencer::bankId("sequencerHostSync", bank));
+        bankRaw.sequencerRate = bind(simulantfx::sequencer::bankId("sequencerRate", bank));
+        bankRaw.sequencerStart = bind(simulantfx::sequencer::bankId("sequencerStart", bank));
+        bankRaw.sequencerEnd = bind(simulantfx::sequencer::bankId("sequencerEnd", bank));
+        bankRaw.sequencerDirection = bind(simulantfx::sequencer::bankId("sequencerDirection", bank));
+        bankRaw.sequencerBipolar = bind(simulantfx::sequencer::bankId("sequencerBipolar", bank));
+        bankRaw.sequencerUnipolarNegative = bind(simulantfx::sequencer::bankId("sequencerUnipolarNegative", bank));
+        bankRaw.sequencerAttack = bind(simulantfx::sequencer::bankId("sequencerAttack", bank));
+        bankRaw.sequencerRelease = bind(simulantfx::sequencer::bankId("sequencerRelease", bank));
+        bankRaw.sequencerPeak = bind(simulantfx::sequencer::bankId("sequencerPeak", bank));
+        bankRaw.sequencerMove = bind(simulantfx::sequencer::bankId("sequencerMove", bank));
+        for (int step = 0; step < simulantfx::sequencer::stepCount; ++step)
+        {
+            const auto index = static_cast<size_t>(step);
+            bankRaw.sequencerSteps[index] = bind(
+                simulantfx::sequencer::stepParameterId(step, bank));
+        }
+        for (int slot = 0; slot < simulantfx::sequencer::targetSlotCount; ++slot)
+        {
+            const auto index = static_cast<size_t>(slot);
+            bankRaw.sequencerTargets[index] = bind(
+                simulantfx::sequencer::targetParameterId(slot, bank));
+            bankRaw.sequencerTargetEnabled[index] = bind(
+                simulantfx::sequencer::targetEnabledParameterId(slot, bank));
+            bankRaw.sequencerTargetDepth[index] = bind(
+                simulantfx::sequencer::targetDepthParameterId(slot, bank));
+            bankRaw.sequencerTargetPhase[index] = bind(simulantfx::sequencer::targetPhaseParameterId(slot, bank));
+        }
+    }
     raw.sequencerGateShortLength = bind("sequencerGateShortLength");
     raw.sequencerGateLongLength = bind("sequencerGateLongLength");
+    raw.sequencerGateAttack = bind("sequencerGateAttack");
+    raw.sequencerGateRelease = bind("sequencerGateRelease");
     raw.sequencerGateMode = bind("sequencerGateMode");
     for (int step = 0; step < simulantfx::sequencer::stepCount; ++step)
-    {
-        const auto index = static_cast<size_t>(step);
-        raw.sequencerSteps[index] = bind(
-            simulantfx::sequencer::stepParameterId(step));
-        raw.sequencerGateSteps[index] = bind(
-            simulantfx::sequencer::gateStepParameterId(step));
-    }
-    for (int slot = 0; slot < simulantfx::sequencer::targetSlotCount; ++slot)
-    {
-        const auto index = static_cast<size_t>(slot);
-        raw.sequencerTargets[index] = bind(
-            simulantfx::sequencer::targetParameterId(slot));
-        raw.sequencerTargetEnabled[index] = bind(
-            simulantfx::sequencer::targetEnabledParameterId(slot));
-        raw.sequencerTargetDepth[index] = bind(
-            simulantfx::sequencer::targetDepthParameterId(slot));
-    }
+        raw.sequencerGateSteps[static_cast<size_t>(step)] = bind(simulantfx::sequencer::gateStepParameterId(step));
     for (size_t target = 0; target < simulantfx::sequencer::targets.size(); ++target)
         sequencerTargetParameters[target] = parameters.getParameter(
             simulantfx::sequencer::targets[target].parameterId);
@@ -1272,88 +1306,167 @@ float SimulantAudioProcessor::load(const std::atomic<float>* value) noexcept
     return std::isfinite(loaded) ? loaded : 0.0f;
 }
 
-bool SimulantAudioProcessor::isSequencerTargetAssigned(int targetChoice) const noexcept
+simulantfx::sequencer::TargetLayout SimulantAudioProcessor::sequencerTargetLayout() const noexcept
 {
-    if (targetChoice <= 0)
-        return false;
-    for (size_t slot = 0; slot < raw.sequencerTargets.size(); ++slot)
-        if (load(raw.sequencerTargetEnabled[slot]) >= 0.5f
-            && static_cast<int>(std::lround(load(raw.sequencerTargets[slot])))
-                   == targetChoice)
-            return true;
-    return false;
+    simulantfx::sequencer::TargetLayout layout;
+    for (int bank = 0; bank < simulantfx::sequencer::bankCount; ++bank)
+    {
+        const auto& bankRaw = bankPointers(bank);
+        for (size_t slot = 0; slot < bankRaw.sequencerTargets.size(); ++slot)
+            layout.choices[static_cast<size_t>(bank)][slot] = juce::roundToInt(load(bankRaw.sequencerTargets[slot]));
+    }
+    return layout;
 }
 
-void SimulantAudioProcessor::snapshotSequencerTargets(bool enabled) noexcept
+bool SimulantAudioProcessor::validateSequencerTargetState(const juce::ValueTree& state)
 {
-    decltype(targetDepths) next;
-    if (enabled)
-        for (std::size_t slot = 0; slot < raw.sequencerTargets.size(); ++slot)
-            if (load(raw.sequencerTargetEnabled[slot]) >= 0.5f)
+    using namespace simulantfx::sequencer;
+    TargetLayout layout;
+    for (int bank = 0; bank < bankCount; ++bank)
+        for (int slot = 0; slot < targetSlotCount; ++slot)
+        {
+            const auto id = targetParameterId(slot, bank);
+            int matches = 0;
+            for (int i = 0; i < state.getNumChildren(); ++i)
             {
-                const float choice = load(raw.sequencerTargets[slot]);
-                if (choice >= 1.0f && choice <= static_cast<float>(sequencerTargetParameters.size()))
-                    next.assign(static_cast<int>(std::lround(choice)), load(raw.sequencerTargetDepth[slot]));
+                const auto child = state.getChild(i);
+                if (child.getProperty("id").toString() != id) continue;
+                if (++matches != 1 || !child.hasProperty("value")) return false;
+                const auto valueText = child.getProperty("value").toString();
+                const auto* begin = valueText.toRawUTF8();
+                const auto* end = begin + valueText.getNumBytesAsUTF8();
+                double value = 0.0;
+                const auto parsed = std::from_chars(begin, end, value);
+                if (parsed.ec != std::errc{} || parsed.ptr != end || !std::isfinite(value) || value < 0.0
+                    || value > static_cast<double>(targets.size()) || std::floor(value) != value) return false;
+                layout.choices[static_cast<size_t>(bank)][static_cast<size_t>(slot)] = static_cast<int>(value);
             }
-    for (std::size_t i = 0; i < sequencerAnimatedNormalised.size(); ++i)
-    {
-        const int choice = static_cast<int>(i + 1);
-        if (targetDepths.assigned(choice) && !next.assigned(choice))
-            sequencerAnimatedNormalised[i].store(-1.0f, std::memory_order_relaxed);
-    }
-    targetDepths = next;
+            if (matches != 1) return false;
+        }
+    return layout.valid();
 }
 
-float SimulantAudioProcessor::sequencerModulatedValue(
-    int targetChoice, float baseValue, float canonicalSequenceValue,
-    bool bipolar, bool unipolarNegative) const noexcept
+int SimulantAudioProcessor::assignedSequencerBank(int targetChoice) const noexcept
 {
-    const float depth = targetDepths.get(targetChoice);
-    if (depth < 0.0f) return baseValue;
-    auto* parameter = sequencerTargetParameters[static_cast<size_t>(targetChoice - 1)];
-    if (parameter == nullptr)
-        return baseValue;
-
-    canonicalSequenceValue = simulantfx::sequencer::applyTargetDepth(
-        canonicalSequenceValue, bipolar, depth);
-    const float baseNormalised = juce::jlimit(
-        0.0f, 1.0f, parameter->convertTo0to1(baseValue));
-    float modulatedNormalised = baseNormalised;
-    if (bipolar)
-    {
-        const float deviation = 2.0f * canonicalSequenceValue - 1.0f;
-        const float radius = juce::jmin(
-            baseNormalised, 1.0f - baseNormalised);
-        modulatedNormalised = baseNormalised + deviation * radius;
-    }
-    else
-    {
-        const float amount = juce::jlimit(
-            0.0f, 1.0f, 2.0f * canonicalSequenceValue - 1.0f);
-        modulatedNormalised = unipolarNegative
-            ? baseNormalised - amount * baseNormalised
-            : baseNormalised + amount * (1.0f - baseNormalised);
-    }
-    modulatedNormalised = juce::jlimit(
-        0.0f, 1.0f, modulatedNormalised);
-    sequencerAnimatedNormalised[static_cast<size_t>(targetChoice - 1)].store(
-        modulatedNormalised, std::memory_order_relaxed);
-    return parameter->convertFrom0to1(modulatedNormalised);
+    if (!simulantfx::sequencer::TargetLayout::validChoice(targetChoice)) return -1;
+    // Label colour follows ownership, not enabled state.
+    for (int bank = 0; bank < simulantfx::sequencer::bankCount; ++bank)
+        for (auto* choice : bankPointers(bank).sequencerTargets)
+            if (juce::roundToInt(load(choice)) == targetChoice) return bank;
+    return -1;
 }
 
-std::optional<float> SimulantAudioProcessor::getSequencerAnimatedNormalised(
-    const juce::String& parameterId) const noexcept
+dca::targetOwnership::DropPlan SimulantAudioProcessor::planSequencerTargetDrop(int choice, int bank) const noexcept
+{
+    return sequencerTargetLayout().plan(choice, bank);
+}
+
+void SimulantAudioProcessor::setSequencerTargetValue(const juce::String& id, float value)
+{
+    if (auto* parameter = parameters.getParameter(id))
+    {
+        const auto normalised = parameter->convertTo0to1(value);
+        if (parameter->getValue() == normalised) return;
+        parameter->beginChangeGesture();
+        parameter->setValueNotifyingHost(normalised);
+        parameter->endChangeGesture();
+    }
+}
+
+bool SimulantAudioProcessor::commitSequencerTargetDrop(int choice, int bank, dca::targetOwnership::Location expectedOwner)
+{
+    using namespace simulantfx::sequencer;
+    using dca::targetOwnership::DropKind;
+    {
+        const juce::ScopedLock lock(midiStateLock);
+        // Recheck ownership and capacity after the asynchronous confirmation.
+        const auto plan = sequencerTargetLayout().plan(choice, bank);
+        if (!(plan.source == expectedOwner)) return false;
+        if (plan.kind == DropKind::unchanged) return true;
+        if (plan.kind != DropKind::add && plan.kind != DropKind::move) return false;
+        const int slot = plan.destination.slot;
+        if (plan.kind == DropKind::move)
+        {
+            const auto& source = bankPointers(plan.source.bank);
+            const auto index = static_cast<size_t>(plan.source.slot);
+            const auto depth = load(source.sequencerTargetDepth[index]);
+            const auto phase = load(source.sequencerTargetPhase[index]);
+            const auto enabled = load(source.sequencerTargetEnabled[index]);
+            // Clear source before publishing destination; no duplicate exists during the edit.
+            setSequencerTargetValue(targetParameterId(plan.source.slot, plan.source.bank), 0.0f);
+            setSequencerTargetValue(targetDepthParameterId(slot, bank), depth);
+            setSequencerTargetValue(targetPhaseParameterId(slot, bank), phase);
+            setSequencerTargetValue(targetEnabledParameterId(slot, bank), enabled);
+        }
+        else
+        {
+            setSequencerTargetValue(targetPhaseParameterId(slot, bank), 0.0f);
+            setSequencerTargetValue(targetEnabledParameterId(slot, bank), 1.0f);
+        }
+        setSequencerTargetValue(targetParameterId(slot, bank), static_cast<float>(choice));
+    }
+    updateHostDisplay(juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
+    return true;
+}
+
+void SimulantAudioProcessor::removeSequencerTarget(int bank, int slot)
+{
+    using namespace simulantfx::sequencer;
+    if (!juce::isPositiveAndBelow(bank, bankCount) || !juce::isPositiveAndBelow(slot, targetSlotCount)) return;
+    {
+        const juce::ScopedLock lock(midiStateLock);
+        setSequencerTargetValue(targetParameterId(slot, bank), 0.0f);
+    }
+    updateHostDisplay(juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
+}
+
+void SimulantAudioProcessor::randomiseSequencerTargets(int bank)
+{
+    using namespace simulantfx::sequencer;
+    if (!juce::isPositiveAndBelow(bank, bankCount)) return;
+    {
+        const juce::ScopedLock lock(midiStateLock);
+        const auto layout = sequencerTargetLayout();
+        if (!layout.valid()) return;
+        juce::Random random;
+        const auto replacement = layout.randomBank(bank, [&random](int count) { return random.nextInt(count); });
+        // Clear the whole edited bank before reassigning, so slot permutations cannot duplicate targets.
+        for (int slot = 0; slot < targetSlotCount; ++slot)
+            setSequencerTargetValue(targetParameterId(slot, bank), 0.0f);
+        for (int slot = 0; slot < targetSlotCount; ++slot)
+        {
+            setSequencerTargetValue(targetEnabledParameterId(slot, bank), random.nextBool() ? 1.0f : 0.0f);
+            setSequencerTargetValue(targetDepthParameterId(slot, bank), random.nextFloat());
+            setSequencerTargetValue(targetParameterId(slot, bank), static_cast<float>(replacement[static_cast<size_t>(slot)]));
+        }
+    }
+    updateHostDisplay(juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
+}
+
+bool SimulantAudioProcessor::isSequencerTargetAssigned(int targetChoice) const noexcept
+{ return assignedSequencerBank(targetChoice) >= 0; }
+float SimulantAudioProcessor::applySequencerFrames(int targetChoice, float baseValue,
+    const std::array<simulantfx::sequencer::ModulationFrame, simulantfx::sequencer::bankCount>& frames) const noexcept
+{
+    if (targetChoice <= 0 || targetChoice > static_cast<int>(sequencerTargetParameters.size())) return baseValue;
+    auto* parameter = sequencerTargetParameters[static_cast<size_t>(targetChoice - 1)];
+    if (parameter == nullptr) return baseValue;
+    bool assigned = false;
+    for (const auto& frame : frames) assigned = assigned || frame[static_cast<size_t>(targetChoice)].assigned;
+    auto& animated = sequencerAnimatedNormalised[static_cast<size_t>(targetChoice - 1)];
+    if (!assigned) { animated.store(-1.0f, std::memory_order_relaxed); return baseValue; }
+    const float base = juce::jlimit(0.0f, 1.0f, parameter->convertTo0to1(baseValue));
+    const float value = simulantfx::sequencer::combineModulation(base, frames, targetChoice);
+    animated.store(value, std::memory_order_relaxed);
+    return parameter->convertFrom0to1(value);
+}
+std::optional<float> SimulantAudioProcessor::getSequencerAnimatedNormalised(const juce::String& parameterId) const noexcept
 {
     const int choice = simulantfx::sequencer::targetChoiceForParameter(parameterId);
-    if (choice <= 0
-        || choice > static_cast<int>(sequencerAnimatedNormalised.size())
-        || load(raw.sequencerEnabled) < 0.5f
-        || ! isSequencerTargetAssigned(choice))
-        return std::nullopt;
-    const float value = sequencerAnimatedNormalised[
-        static_cast<size_t>(choice - 1)].load(std::memory_order_relaxed);
-    if (! std::isfinite(value) || value < 0.0f)
-        return std::nullopt;
+    if (choice <= 0 || choice > static_cast<int>(sequencerAnimatedNormalised.size())
+        || load(masterSequencerEnabled) < 0.5f || !isSequencerTargetAssigned(choice)) return std::nullopt;
+    const float value = sequencerAnimatedNormalised[static_cast<size_t>(choice - 1)].load(std::memory_order_relaxed);
+    if (!std::isfinite(value) || value < 0.0f) return std::nullopt;
     return juce::jlimit(0.0f, 1.0f, value);
 }
 
@@ -1428,13 +1541,11 @@ void SimulantAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     resetSmoother(outputGainValue,
         juce::Decibels::decibelsToGain(load(raw.output)));
     resetSmoother(bypassValue, load(raw.bypass) >= 0.5f ? 1.0f : 0.0f);
-    snapshotSequencerTargets(false);
-    activeSequencerStep.store(-1, std::memory_order_relaxed);
-    sequencerFreePhase = 0.0;
-    sequencerHeldNotes = 0;
-    sequencerOnceRunning = false;
-    previousSequencerCanonical = 1.0f;
-    sequencerGateGain = 1.0f;
+    bankClocks = {};
+    previousFrames = {};
+    sequencerGateEnvelopes.reset();
+    sequencerDisplaySteps.store(0, std::memory_order_relaxed);
+    for (auto& value : sequencerAnimatedNormalised) value.store(-1.0f, std::memory_order_relaxed);
 }
 
 void SimulantAudioProcessor::releaseResources()
@@ -1442,8 +1553,9 @@ void SimulantAudioProcessor::releaseResources()
     dynamicsHistory.clear();
     for (auto& history : mediaHistories) history.clear();
     vinylDisplayWord.store(0, std::memory_order_relaxed);
-    snapshotSequencerTargets(false);
-    activeSequencerStep.store(-1, std::memory_order_relaxed);
+    previousFrames = {};
+    sequencerDisplaySteps.store(0, std::memory_order_relaxed);
+    for (auto& value : sequencerAnimatedNormalised) value.store(-1.0f, std::memory_order_relaxed);
 }
 
 bool SimulantAudioProcessor::isModuleEnabled(simulantfx::modules::Id id) const noexcept
@@ -1465,8 +1577,9 @@ void SimulantAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buff
     playbackActions.store(0, std::memory_order_relaxed);
     creative.cancelActions();
     captureMidiCC(midi);
-    snapshotSequencerTargets(false);
-    activeSequencerStep.store(-1, std::memory_order_relaxed);
+    previousFrames = {};
+    sequencerDisplaySteps.store(0, std::memory_order_relaxed);
+    for (auto& value : sequencerAnimatedNormalised) value.store(-1.0f, std::memory_order_relaxed);
     juce::AudioProcessor::processBlockBypassed(buffer, midi);
 }
 
@@ -1483,166 +1596,216 @@ void SimulantAudioProcessor::processBlock(
     if (sampleCount <= 0 || activeChannels <= 0)
         return;
 
-    const bool sequenceEnabled = load(raw.sequencerEnabled) >= 0.5f;
-    snapshotSequencerTargets(sequenceEnabled);
-    const bool hostSync = load(raw.sequencerHostSync) >= 0.5f;
-    const auto direction = static_cast<simulantfx::sequencer::Direction>(
-        juce::jlimit(0, 5, static_cast<int>(std::lround(
-            load(raw.sequencerDirection)))));
-
+    using namespace simulantfx::sequencer;
+    const bool masterEnabled = load(masterSequencerEnabled) >= 0.5f;
+    const int gateMode = juce::jlimit(
+        0, 3, juce::roundToInt(load(raw.sequencerGateMode)));
+    const bool gateEnabled = gateMode != 3;
+    struct GateClock { bool enabled = false, once = false, running = false; double phase = 0.0, increment = 0.0; int length = 32, first = 0, last = 31; Direction direction = Direction::loop; } gateClock;
     juce::Optional<juce::AudioPlayHead::PositionInfo> hostPosition;
-    if (sequenceEnabled && hostSync
-        && direction != simulantfx::sequencer::Direction::played)
-        if (auto* playhead = getPlayHead())
-            hostPosition = playhead->getPosition();
     double bpm = 120.0;
-    if (hostPosition.hasValue())
-        if (const auto hostBpm = hostPosition->getBpm())
-            if (std::isfinite(*hostBpm) && *hostBpm > 0.0)
-                bpm = juce::jlimit(10.0, 1000.0, *hostBpm);
-
-    const bool onceMode = direction == simulantfx::sequencer::Direction::once;
-    int onceTriggerOffset = 0;
-    bool phraseTriggered = false;
-    if (! sequenceEnabled || ! onceMode)
-        sequencerOnceRunning = false;
-    if (sequenceEnabled && onceMode)
+    std::array<int, bankCount> displaySteps { -1, -1, -1 };
+    // Snapshot all slot choices once per block, including disabled banks/targets.
+    // Even if a host writes a structural choice directly, only one owner may modulate.
+    const auto targetLayout = masterEnabled ? sequencerTargetLayout() : TargetLayout {};
+    const auto owners = targetLayout.owners();
+    auto priorFrames = previousFrames;
+    for (int bank = 0; bank < bankCount; ++bank)
+        if (!masterEnabled || load(bankPointers(bank).sequencerEnabled) < 0.5f) priorFrames[static_cast<size_t>(bank)] = {};
+    // Discard a previous-block modulation sample if its target has moved or been removed.
+    for (int bank = 0; bank < bankCount; ++bank)
+        for (size_t choice = 1; choice < owners.size(); ++choice)
+            if (priorFrames[static_cast<size_t>(bank)][choice].assigned && owners[choice].bank != bank)
+                priorFrames[static_cast<size_t>(bank)][choice] = {};
+    std::array<ModulationFrame, bankCount> frames {};
+    for (int bank = 0; bank < bankCount; ++bank)
     {
-        for (const auto metadata : midi)
-            if (metadata.getMessage().isNoteOn())
-            {
-                phraseTriggered = true;
-                onceTriggerOffset = juce::jlimit(0, sampleCount - 1, metadata.samplePosition);
-            }
-        if (phraseTriggered)
+        const auto& bankRaw = bankPointers(bank);
+        auto& clock = bankClocks[static_cast<size_t>(bank)];
+        const bool sequenceEnabled = masterEnabled && load(bankRaw.sequencerEnabled) >= 0.5f;
+        // Bank 1 supplies the shared Gate clock even with modulation disabled.
+        const bool clockEnabled = sequenceEnabled || (bank == 0 && gateEnabled);
+        if (!clockEnabled)
         {
-            sequencerOnceRunning = true;
-            previousSequencerCanonical = 0.5f;
+            clock.heldNotes = 0; clock.onceRunning = false;
+            continue;
         }
-    }
-    if (sequenceEnabled && direction == simulantfx::sequencer::Direction::played)
-    {
-        for (const auto metadata : midi)
+        const bool hostSync = load(bankRaw.sequencerHostSync) >= 0.5f;
+        const auto direction = static_cast<simulantfx::sequencer::Direction>(
+            juce::jlimit(0, 5, static_cast<int>(std::lround(
+                load(bankRaw.sequencerDirection)))));
+
+        juce::Optional<juce::AudioPlayHead::PositionInfo> bankHostPosition;
+        if (clockEnabled && hostSync
+            && direction != simulantfx::sequencer::Direction::played)
+            if (auto* playhead = getPlayHead())
+                bankHostPosition = playhead->getPosition();
+        double bankBpm = 120.0;
+        if (bankHostPosition.hasValue())
+            if (const auto hostBpm = bankHostPosition->getBpm())
+                if (std::isfinite(*hostBpm) && *hostBpm > 0.0)
+                    bankBpm = juce::jlimit(10.0, 1000.0, *hostBpm);
+
+        if (bankHostPosition.hasValue() && !hostPosition.hasValue()) { hostPosition = bankHostPosition; bpm = bankBpm; }
+
+        const bool onceMode = direction == simulantfx::sequencer::Direction::once;
+        int onceTriggerOffset = 0;
+        bool phraseTriggered = false;
+        if (! onceMode)
+            clock.onceRunning = false;
+        if (clockEnabled && onceMode)
         {
-            const auto message = metadata.getMessage();
-            if (message.isNoteOn())
-            {
-                if (sequencerHeldNotes == 0)
+            for (const auto metadata : midi)
+                if (metadata.getMessage().isNoteOn())
+                {
                     phraseTriggered = true;
-                ++sequencerHeldNotes;
-            }
-            else if (message.isNoteOff())
-                sequencerHeldNotes = juce::jmax(0, sequencerHeldNotes - 1);
-            else if (message.isAllNotesOff() || message.isAllSoundOff())
-                sequencerHeldNotes = 0;
-        }
-    }
-    else
-        sequencerHeldNotes = 0;
-
-    std::array<float, simulantfx::sequencer::stepCount> steps {};
-    float sequenceMinimum = 1.0f;
-    float sequenceMaximum = 0.0f;
-    for (int step = 0; step < simulantfx::sequencer::stepCount; ++step)
-    {
-        const auto index = static_cast<size_t>(step);
-        steps[index] = juce::jlimit(
-            0.0f, 1.0f, load(raw.sequencerSteps[index]));
-        sequenceMinimum = juce::jmin(sequenceMinimum, steps[index]);
-        sequenceMaximum = juce::jmax(sequenceMaximum, steps[index]);
-    }
-    const bool bipolar = load(raw.sequencerBipolar) >= 0.5f;
-    const bool unipolarNegative = ! bipolar
-        && load(raw.sequencerUnipolarNegative) >= 0.5f;
-    const bool sequenceModulating = sequenceEnabled && (! onceMode || sequencerOnceRunning);
-    const auto modulatedPrevious = [this, sequenceModulating, bipolar,
-                                    unipolarNegative](
-        int target, const std::atomic<float>* parameter)
-    {
-        const float base = load(parameter);
-        return sequenceModulating
-            ? sequencerModulatedValue(target, base,
-                previousSequencerCanonical, bipolar, unipolarNegative)
-            : base;
-    };
-    const float peak = juce::jlimit(-1.0f, 1.0f, modulatedPrevious(
-        simulantfx::sequencer::sequencerDepthTargetChoice, raw.sequencerPeak));
-    const float move = juce::jlimit(-1.0f, 1.0f, modulatedPrevious(
-        simulantfx::sequencer::sequencerOffsetTargetChoice, raw.sequencerMove));
-    if (sequenceEnabled
-        && (std::abs(peak) > 0.000001f || std::abs(move) > 0.000001f))
-        for (auto& value : steps)
-            value = simulantfx::sequencer::applyDepthOffset(
-                value, sequenceMinimum, sequenceMaximum,
-                peak, move, bipolar);
-
-    const int rate = juce::jlimit(
-        0, simulantfx::sequencer::rateChoiceCount - 1,
-        static_cast<int>(std::lround(load(raw.sequencerRate))));
-    const double beatsPerStep = simulantfx::sequencer::beatsForRate(rate);
-    const double phaseIncrement = bpm / (
-        60.0 * beatsPerStep * currentSampleRate);
-    if (phraseTriggered)
-        sequencerFreePhase = onceMode ? -static_cast<double>(onceTriggerOffset) * phaseIncrement : 0.0;
-    double gatePhaseAtBlockStart = sequencerFreePhase;
-    double sequencePhase = sequencerFreePhase
-        + 0.5 * static_cast<double>(sampleCount) * phaseIncrement;
-    if (sequenceEnabled && hostSync
-        && direction != simulantfx::sequencer::Direction::played && ! onceMode
-        && hostPosition.hasValue())
-        if (const auto ppq = hostPosition->getPpqPosition())
-            if (std::isfinite(*ppq))
+                    onceTriggerOffset = juce::jlimit(0, sampleCount - 1, metadata.samplePosition);
+                }
+            if (phraseTriggered)
             {
-                sequencePhase = *ppq / beatsPerStep;
-                gatePhaseAtBlockStart = sequencePhase;
+                clock.onceRunning = true;
             }
-    if (sequenceModulating)
-        sequencerFreePhase += static_cast<double>(sampleCount) * phaseIncrement;
-    if (! onceMode && sequencerFreePhase > 1048576.0)
-        sequencerFreePhase = std::fmod(
-            sequencerFreePhase,
-            static_cast<double>(simulantfx::sequencer::stepCount * 8));
+        }
+        if (clockEnabled && direction == simulantfx::sequencer::Direction::played)
+        {
+            for (const auto metadata : midi)
+            {
+                const auto message = metadata.getMessage();
+                if (message.isNoteOn())
+                {
+                    if (clock.heldNotes == 0)
+                        phraseTriggered = true;
+                    ++clock.heldNotes;
+                }
+                else if (message.isNoteOff())
+                    clock.heldNotes = juce::jmax(0, clock.heldNotes - 1);
+                else if (message.isAllNotesOff() || message.isAllSoundOff())
+                    clock.heldNotes = 0;
+            }
+        }
+        else
+            clock.heldNotes = 0;
 
-    const int firstStep = juce::jlimit(
-        1, simulantfx::sequencer::stepCount - 1,
-        static_cast<int>(std::lround(modulatedPrevious(
-            simulantfx::sequencer::sequencerStartTargetChoice,
-            raw.sequencerStart)))) - 1;
-    const int lastStep = juce::jlimit(
-        firstStep + 2, simulantfx::sequencer::stepCount,
-        static_cast<int>(std::lround(modulatedPrevious(
-            simulantfx::sequencer::sequencerEndTargetChoice,
-            raw.sequencerEnd)))) - 1;
-    const float attack = juce::jlimit(0.0f, 1.0f, modulatedPrevious(
-        simulantfx::sequencer::sequencerAttackTargetChoice, raw.sequencerAttack));
-    const float release = juce::jlimit(0.0f, 1.0f, modulatedPrevious(
-        simulantfx::sequencer::sequencerReleaseTargetChoice,
-        raw.sequencerRelease));
-    const int onceLength = lastStep - firstStep + 1;
-    const bool onceBlockRunning = onceMode && sequencerOnceRunning;
-    const bool sequenceActive = sequenceEnabled && (! onceMode ||
-        (onceBlockRunning && simulantfx::sequencer::oncePhaseActive(sequencePhase, onceLength)));
-    if (onceBlockRunning && sequencerFreePhase >= onceLength)
-        sequencerOnceRunning = false;
-    int activeStep = -1;
-    float canonical = onceMode ? 0.5f : 1.0f;
-    if (sequenceActive)
-        canonical = simulantfx::sequencer::evaluate(
-            steps, sequencePhase, firstStep, lastStep, direction,
-            attack, release, &activeStep);
-    previousSequencerCanonical = canonical;
-    activeSequencerStep.store(activeStep, std::memory_order_relaxed);
+        std::array<float, simulantfx::sequencer::stepCount> steps {};
+        const bool bipolar = sequenceEnabled && load(bankRaw.sequencerBipolar) >= 0.5f;
+        const bool unipolarNegative = sequenceEnabled && ! bipolar
+            && load(bankRaw.sequencerUnipolarNegative) >= 0.5f;
+        const bool sequenceModulating = sequenceEnabled && (! onceMode || clock.onceRunning);
+        const auto modulatedPrevious = [this, bank, sequenceModulating, &priorFrames](int target, const std::atomic<float>* parameter)
+        {
+            const float base = load(parameter);
+            return sequenceModulating ? applySequencerFrames(simulantfx::sequencer::bankControlChoice(target, bank), base, priorFrames) : base;
+        };
+        if (sequenceEnabled)
+        {
+            float sequenceMinimum = 1.0f;
+            float sequenceMaximum = 0.0f;
+            for (int step = 0; step < simulantfx::sequencer::stepCount; ++step)
+            {
+                const auto index = static_cast<size_t>(step);
+                steps[index] = juce::jlimit(
+                    0.0f, 1.0f, load(bankRaw.sequencerSteps[index]));
+                sequenceMinimum = juce::jmin(sequenceMinimum, steps[index]);
+                sequenceMaximum = juce::jmax(sequenceMaximum, steps[index]);
+            }
+            const float peak = juce::jlimit(-1.0f, 1.0f, modulatedPrevious(
+                simulantfx::sequencer::sequencerDepthTargetChoice, bankRaw.sequencerPeak));
+            const float move = juce::jlimit(-1.0f, 1.0f, modulatedPrevious(
+                simulantfx::sequencer::sequencerOffsetTargetChoice, bankRaw.sequencerMove));
+            if (std::abs(peak) > 0.000001f || std::abs(move) > 0.000001f)
+                for (auto& value : steps)
+                    value = simulantfx::sequencer::applyDepthOffset(
+                        value, sequenceMinimum, sequenceMaximum,
+                        peak, move, bipolar);
+        }
 
-    const auto sequenced = [this, sequenceActive, canonical, bipolar,
-                            unipolarNegative](
-        int target, const std::atomic<float>* parameter)
+        const int rate = juce::jlimit(
+            0, simulantfx::sequencer::rateChoiceCount - 1,
+            static_cast<int>(std::lround(load(bankRaw.sequencerRate))));
+        const double beatsPerStep = simulantfx::sequencer::beatsForRate(rate);
+        const double phaseIncrement = bankBpm / (
+            60.0 * beatsPerStep * currentSampleRate);
+        if (phraseTriggered)
+            clock.freePhase = onceMode ? -static_cast<double>(onceTriggerOffset) * phaseIncrement : 0.0;
+        double clockPhaseAtBlockStart = clock.freePhase;
+        double sequencePhase = clock.freePhase
+            + 0.5 * static_cast<double>(sampleCount) * phaseIncrement;
+        if (clockEnabled && hostSync
+            && direction != simulantfx::sequencer::Direction::played && ! onceMode
+            && bankHostPosition.hasValue())
+            if (const auto ppq = bankHostPosition->getPpqPosition())
+                if (std::isfinite(*ppq))
+                {
+                    sequencePhase = *ppq / beatsPerStep;
+                    clockPhaseAtBlockStart = sequencePhase;
+                }
+        if (clockEnabled && (! onceMode || clock.onceRunning))
+            clock.freePhase += static_cast<double>(sampleCount) * phaseIncrement;
+        if (! onceMode && clock.freePhase > 1048576.0)
+            clock.freePhase = std::fmod(
+                clock.freePhase,
+                static_cast<double>(simulantfx::sequencer::stepCount * 8));
+
+        const int firstStep = juce::jlimit(
+            1, simulantfx::sequencer::stepCount - 1,
+            static_cast<int>(std::lround(modulatedPrevious(
+                simulantfx::sequencer::sequencerStartTargetChoice,
+                bankRaw.sequencerStart)))) - 1;
+        const int lastStep = juce::jlimit(
+            firstStep + 2, simulantfx::sequencer::stepCount,
+            static_cast<int>(std::lround(modulatedPrevious(
+                simulantfx::sequencer::sequencerEndTargetChoice,
+                bankRaw.sequencerEnd)))) - 1;
+        const float attack = juce::jlimit(0.0f, 1.0f, modulatedPrevious(
+            simulantfx::sequencer::sequencerAttackTargetChoice, bankRaw.sequencerAttack));
+        const float release = juce::jlimit(0.0f, 1.0f, modulatedPrevious(
+            simulantfx::sequencer::sequencerReleaseTargetChoice,
+            bankRaw.sequencerRelease));
+        const int onceLength = lastStep - firstStep + 1;
+        const bool onceBlockRunning = onceMode && clock.onceRunning;
+        const bool sequenceActive = sequenceEnabled && (! onceMode ||
+            (onceBlockRunning && simulantfx::sequencer::oncePhaseActive(sequencePhase, onceLength)));
+        if (onceBlockRunning && clock.freePhase >= onceLength)
+            clock.onceRunning = false;
+        float canonical = onceMode ? 0.5f : 1.0f;
+        if (sequenceActive)
+            canonical = simulantfx::sequencer::evaluate(steps, sequencePhase, firstStep, lastStep, direction, attack, release);
+        auto& frame = frames[static_cast<size_t>(bank)];
+        if (sequenceActive)
+            for (size_t slot = 0; slot < bankRaw.sequencerTargets.size(); ++slot)
+            {
+                if (load(bankRaw.sequencerTargetEnabled[slot]) < 0.5f) continue;
+                const int choice = targetLayout.choices[static_cast<size_t>(bank)][slot];
+                if (!TargetLayout::validChoice(choice)) continue;
+                if (!(owners[static_cast<size_t>(choice)] == dca::targetOwnership::Location { bank, static_cast<int>(slot) })) continue;
+                auto& destination = frame[static_cast<size_t>(choice)];
+                if (destination.assigned) continue;
+                float value = canonical;
+                const float phase = load(bankRaw.sequencerTargetPhase[slot]);
+                if (phase > 0.0f && phase < 1.0f)
+                    value = simulantfx::sequencer::evaluate(steps, simulantfx::sequencer::phaseWithTargetOffset(sequencePhase, onceLength, direction, phase), firstStep, lastStep, direction, attack, release);
+                destination = { value, load(bankRaw.sequencerTargetDepth[slot]), true, bipolar, unipolarNegative };
+            }
+        // Display every bank at the final sample, like Gate, independently of
+        // the block-rate modulation evaluation. Each bank retains its own clock.
+        const double displayPhase = clockPhaseAtBlockStart
+            + static_cast<double>(sampleCount - 1) * phaseIncrement;
+        displaySteps[static_cast<size_t>(bank)] = sequenceEnabled && (! onceMode || (onceBlockRunning
+            && simulantfx::sequencer::oncePhaseActive(displayPhase, onceLength)))
+            ? firstStep + simulantfx::sequencer::positionForPhase(displayPhase, onceLength, direction).current
+            : -1;
+        if (bank == 0)
+            gateClock = { gateEnabled, onceMode, onceBlockRunning, clockPhaseAtBlockStart, phaseIncrement, onceLength, firstStep, lastStep, direction };
+    }
+    previousFrames = frames;
+    for (size_t target = 1; target <= sequencerAnimatedNormalised.size(); ++target)
     {
-        const float base = load(parameter);
-        return sequenceActive
-            ? sequencerModulatedValue(target, base, canonical,
-                bipolar, unipolarNegative)
-            : base;
-    };
+        bool assigned = false;
+        for (const auto& frame : frames) assigned = assigned || frame[target].assigned;
+        if (!assigned) sequencerAnimatedNormalised[target - 1].store(-1.0f, std::memory_order_relaxed);
+    }
+    const auto sequenced = [this, &frames](int target, const std::atomic<float>* parameter)
+    { return applySequencerFrames(target, load(parameter), frames); };
     mixValue.setTargetValue(juce::jlimit(
         0.0f, 1.0f, sequenced(simulantfx::sequencer::mixTargetChoice,
             raw.mix) * 0.01f));
@@ -1652,20 +1815,25 @@ void SimulantAudioProcessor::processBlock(
 
     std::array<simulantfx::sequencer::GateStepMode,
                simulantfx::sequencer::stepCount> gateSteps {};
-    for (int step = 0; step < simulantfx::sequencer::stepCount; ++step)
-        gateSteps[static_cast<size_t>(step)] =
-            simulantfx::sequencer::gateStepModeFromChoice(
-                load(raw.sequencerGateSteps[static_cast<size_t>(step)]));
+    if (gateEnabled)
+        for (int step = 0; step < simulantfx::sequencer::stepCount; ++step)
+            gateSteps[static_cast<size_t>(step)] =
+                simulantfx::sequencer::gateStepModeFromChoice(
+                    load(raw.sequencerGateSteps[static_cast<size_t>(step)]));
     const float shortLength = juce::jlimit(0.10f, 0.60f, sequenced(
         simulantfx::sequencer::sequencerGateShortTargetChoice,
         raw.sequencerGateShortLength));
     const float longLength = juce::jlimit(0.65f, 0.95f, sequenced(
         simulantfx::sequencer::sequencerGateLongTargetChoice,
         raw.sequencerGateLongLength));
-    const int gateMode = juce::jlimit(
-        0, 3, juce::roundToInt(load(raw.sequencerGateMode)));
-    const float gateSmoothing = 1.0f - std::exp(
-        -1.0f / static_cast<float>(0.002 * currentSampleRate));
+    const bool gateProcessing = gateEnabled || !sequencerGateEnvelopes.open();
+    const double gateAttack = gateProcessing ? simulantfx::sequencer::gateSmoothingCoefficient(
+        juce::jlimit(1.0f, 100.0f, sequenced(simulantfx::sequencer::sequencerGateAttackTargetChoice,
+            raw.sequencerGateAttack)), currentSampleRate) : 0.0f;
+    const double gateRelease = gateProcessing ? simulantfx::sequencer::gateSmoothingCoefficient(
+        juce::jlimit(1.0f, 100.0f, sequenced(simulantfx::sequencer::sequencerGateReleaseTargetChoice,
+            raw.sequencerGateRelease)), currentSampleRate) : 0.0f;
+    int gateActiveStep = -1;
 
     std::array<float, SimulantTransport::continuousControlCount> transportControls {};
     for (int i = 0; i < SimulantTransport::continuousControlCount; ++i)
@@ -1689,8 +1857,7 @@ void SimulantAudioProcessor::processBlock(
         tapeAwake = false;
         // Do not display stale animated target values for a sleeping module.
         for (std::size_t i = 0; i < raw.tapeControls.size(); ++i)
-            if (targetDepths.assigned(simulantfx::sequencer::tapeTargetChoice(i)))
-                sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::tapeTargetChoice(i) - 1)]
+            sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::tapeTargetChoice(i) - 1)]
                 .store(-1.0f, std::memory_order_relaxed);
     }
     // Vinyl follows Tape; independently crossfade and sleep when disabled.
@@ -1710,8 +1877,7 @@ void SimulantAudioProcessor::processBlock(
         vinylAwake = false;
         // Do not display stale animated target values for a sleeping module.
         for (std::size_t i = 0; i < raw.vinylControls.size(); ++i)
-            if (targetDepths.assigned(simulantfx::sequencer::vinylTargetChoice(i)))
-                sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::vinylTargetChoice(i) - 1)]
+            sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::vinylTargetChoice(i) - 1)]
                 .store(-1.0f, std::memory_order_relaxed);
     }
     // VHS follows Vinyl; independently crossfade and sleep when disabled.
@@ -1731,8 +1897,7 @@ void SimulantAudioProcessor::processBlock(
         vhsAwake = false;
         // Do not display stale animated target values for a sleeping module.
         for (std::size_t i = 0; i < raw.vhsControls.size(); ++i)
-            if (targetDepths.assigned(simulantfx::sequencer::vhsTargetChoice(i)))
-                sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::vhsTargetChoice(i) - 1)]
+            sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::vhsTargetChoice(i) - 1)]
                 .store(-1.0f, std::memory_order_relaxed);
     }
     // MOTION follows VHS; independently crossfade and sleep when disabled.
@@ -1752,8 +1917,7 @@ void SimulantAudioProcessor::processBlock(
         motionAwake = false;
         // Do not display stale animated target values for a sleeping module.
         for (std::size_t i = 0; i < raw.motionControls.size(); ++i)
-            if (targetDepths.assigned(simulantfx::sequencer::motionTargetChoice(i)))
-                sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::motionTargetChoice(i) - 1)]
+            sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::motionTargetChoice(i) - 1)]
                 .store(-1.0f, std::memory_order_relaxed);
     }
     // WEAR follows Motion; independently crossfade and sleep when disabled.
@@ -1773,8 +1937,7 @@ void SimulantAudioProcessor::processBlock(
         wearAwake = false;
         // Do not display stale animated target values for a sleeping module.
         for (std::size_t i = 0; i < raw.wearControls.size(); ++i)
-            if (targetDepths.assigned(simulantfx::sequencer::wearTargetChoice(i)))
-                sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::wearTargetChoice(i) - 1)]
+            sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::wearTargetChoice(i) - 1)]
                 .store(-1.0f, std::memory_order_relaxed);
     }
     // NOISE follows Wear; independently crossfade and sleep when disabled.
@@ -1794,8 +1957,7 @@ void SimulantAudioProcessor::processBlock(
         noiseAwake = false;
         // Do not display stale animated target values for a sleeping module.
         for (std::size_t i = 0; i < raw.noiseControls.size(); ++i)
-            if (targetDepths.assigned(simulantfx::sequencer::noiseTargetChoice(i)))
-                sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::noiseTargetChoice(i) - 1)]
+            sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::noiseTargetChoice(i) - 1)]
                 .store(-1.0f, std::memory_order_relaxed);
     }
     // DIGITAL follows Noise; independently crossfade and sleep when disabled.
@@ -1815,8 +1977,7 @@ void SimulantAudioProcessor::processBlock(
         digitalAwake = false;
         // Do not display stale animated target values for a sleeping module.
         for (std::size_t i = 0; i < raw.digitalControls.size(); ++i)
-            if (targetDepths.assigned(simulantfx::sequencer::digitalTargetChoice(i)))
-                sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::digitalTargetChoice(i) - 1)]
+            sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::digitalTargetChoice(i) - 1)]
                 .store(-1.0f, std::memory_order_relaxed);
     }
     // TONE follows Digital; independently crossfade and sleep when disabled.
@@ -1836,8 +1997,7 @@ void SimulantAudioProcessor::processBlock(
         toneAwake = false;
         // Do not display stale animated target values for a sleeping module.
         for (std::size_t i = 0; i < raw.toneControls.size(); ++i)
-            if (targetDepths.assigned(simulantfx::sequencer::toneTargetChoice(i)))
-                sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::toneTargetChoice(i) - 1)]
+            sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::toneTargetChoice(i) - 1)]
                 .store(-1.0f, std::memory_order_relaxed);
     }
     // DYNAMICS follows Tone; independently crossfade and sleep when disabled.
@@ -1857,8 +2017,7 @@ void SimulantAudioProcessor::processBlock(
         dynamicsAwake = false;
         // Do not display stale animated target values for a sleeping module.
         for (std::size_t i = 0; i < raw.dynamicsControls.size(); ++i)
-            if (targetDepths.assigned(simulantfx::sequencer::dynamicsTargetChoice(i)))
-                sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::dynamicsTargetChoice(i) - 1)]
+            sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::dynamicsTargetChoice(i) - 1)]
                 .store(-1.0f, std::memory_order_relaxed);
     }
     const bool captureDynamics = dynamicsHistory.beginBlock(dynamicsEnabled && load(raw.bypass) < 0.5f);
@@ -1881,8 +2040,7 @@ void SimulantAudioProcessor::processBlock(
         spaceAwake = false;
         // Do not display stale animated target values for a sleeping module.
         for (std::size_t i = 0; i < raw.spaceControls.size(); ++i)
-            if (targetDepths.assigned(simulantfx::sequencer::spaceTargetChoice(i)))
-                sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::spaceTargetChoice(i) - 1)]
+            sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::spaceTargetChoice(i) - 1)]
                 .store(-1.0f, std::memory_order_relaxed);
     }
     // Query tempo only for a synced effect if the sequencer has not already supplied it.
@@ -1917,8 +2075,7 @@ void SimulantAudioProcessor::processBlock(
         echoAwake = false;
         // Do not display stale animated target values for a sleeping module.
         for (std::size_t i = 0; i < raw.echoControls.size(); ++i)
-            if (targetDepths.assigned(simulantfx::sequencer::echoTargetChoice(i)))
-                sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::echoTargetChoice(i) - 1)]
+            sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::echoTargetChoice(i) - 1)]
                 .store(-1.0f, std::memory_order_relaxed);
     }
     // Creative playback follows the original TapeStopper and precedes Tape.
@@ -1960,8 +2117,7 @@ void SimulantAudioProcessor::processBlock(
     {
         creativeAwake = false;
         for (std::size_t i = 0; i < raw.creativeControls.size(); ++i)
-            if (targetDepths.assigned(simulantfx::sequencer::creativeTargetChoice(i)))
-                sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::creativeTargetChoice(i) - 1)].store(-1.0f, std::memory_order_relaxed);
+            sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::creativeTargetChoice(i) - 1)].store(-1.0f, std::memory_order_relaxed);
     }
     // Publish the same tempo used by synced audio effects. Never query the
     // playhead from the editor, or add host queries solely for drawing.
@@ -1983,21 +2139,29 @@ void SimulantAudioProcessor::processBlock(
         for (int i = 0; i < count; ++i)
         {
             float gateTarget = 1.0f;
-            if (sequenceEnabled && gateMode != 3 && (! onceMode || (onceBlockRunning
-                && simulantfx::sequencer::oncePhaseActive(gatePhaseAtBlockStart
-                    + static_cast<double>(offset + i) * phaseIncrement, onceLength))))
+            if (gateEnabled)
             {
-                const auto position = simulantfx::sequencer::positionForPhase(
-                    gatePhaseAtBlockStart + static_cast<double>(offset + i) * phaseIncrement,
-                    lastStep - firstStep + 1, direction);
-                gateTarget = simulantfx::sequencer::gateStepTarget(
-                    gateSteps[static_cast<size_t>(firstStep + position.current)],
-                    position.fraction, shortLength, longLength);
+                gateActiveStep = -1;
+                if (gateClock.enabled && (! gateClock.once || (gateClock.running
+                    && simulantfx::sequencer::oncePhaseActive(gateClock.phase
+                        + static_cast<double>(offset + i) * gateClock.increment, gateClock.length))))
+                {
+                    const auto position = simulantfx::sequencer::positionForPhase(
+                        gateClock.phase
+                            + static_cast<double>(offset + i) * gateClock.increment,
+                        gateClock.last - gateClock.first + 1, gateClock.direction);
+                    gateActiveStep = gateClock.first + position.current;
+                    gateTarget = simulantfx::sequencer::gateStepTarget(
+                        gateSteps[static_cast<size_t>(gateActiveStep)],
+                        position.fraction, shortLength, longLength);
+                }
             }
-            sequencerGateGain += gateSmoothing * (gateTarget - sequencerGateGain);
-            sequencerGateGain = juce::jlimit(0.0f, 1.0f, sequencerGateGain);
-            transportGateScratch[static_cast<size_t>(i)] = sequencerGateGain;
-            const float inputGate = gateMode == 0 ? sequencerGateGain : 1.0f;
+            const auto gateGains = gateProcessing
+                ? sequencerGateEnvelopes.advance(gateMode, gateTarget, gateAttack, gateRelease)
+                : std::array<float, 3> { 1.0f, 1.0f, 1.0f };
+
+            transportGateScratch[static_cast<size_t>(i)] = gateGains;
+            const float inputGate = gateGains[0];
             // Sanitize before the signal reaches any stateful engine or history.
             left[offset + i] = sanitiseSample(left[offset + i], 64.0f);
             wetLeft[i] = left[offset + i] * inputGate;
@@ -2115,9 +2279,9 @@ void SimulantAudioProcessor::processBlock(
             const int sample = offset + i;
             const float dryL = left[sample];
             const float dryR = right != nullptr ? right[sample] : dryL;
-            const float gate = transportGateScratch[static_cast<size_t>(i)];
-            const float inputL = gateMode == 0 ? dryL * gate : dryL;
-            const float inputR = gateMode == 0 ? dryR * gate : dryR;
+            const auto gateGains = transportGateScratch[static_cast<size_t>(i)];
+            const float inputL = dryL * gateGains[0];
+            const float inputR = dryR * gateGains[0];
             const float routeGain = routingTransition.nextGain();
             float wetL = wetLeft[i];
             float wetR = wetRight != nullptr ? wetRight[i] : wetL;
@@ -2126,12 +2290,14 @@ void SimulantAudioProcessor::processBlock(
                 wetL = blend(inputL, wetL, routeGain);
                 wetR = blend(inputR, wetR, routeGain);
             }
-            if (gateMode == 1) { wetL *= gate; wetR *= gate; }
+            wetL *= gateGains[1];
+            wetR *= gateGains[1];
             const float mix = mixValue.getNextValue();
             const float gain = outputGainValue.getNextValue();
             float processedL = gain * blend(dryL, wetL, mix);
             float processedR = gain * blend(dryR, wetR, mix);
-            if (gateMode == 2) { processedL *= gate; processedR *= gate; }
+            processedL *= gateGains[2];
+            processedR *= gateGains[2];
             const float bypass = bypassValue.getNextValue();
             left[sample] = sanitiseSample(blend(processedL, dryL, bypass), 64.0f);
             if (right != nullptr)
@@ -2139,6 +2305,11 @@ void SimulantAudioProcessor::processBlock(
         }
         offset += count;
     }
+    // Publish one coherent display snapshot after the final audio sample.
+    std::uint32_t displaySnapshot = static_cast<std::uint32_t>(gateActiveStep + 1) << 18;
+    for (int bank = 0; bank < bankCount; ++bank)
+        displaySnapshot |= static_cast<std::uint32_t>(displaySteps[static_cast<size_t>(bank)] + 1) << (6 * bank);
+    sequencerDisplaySteps.store(displaySnapshot, std::memory_order_relaxed);
     vinylDisplayWord.store(vinylAwake && vinylEnabled && load(raw.bypass) < 0.5f
         ? simulantfx::vinyl::packDisplay(vinyl.displayState()) : 0u, std::memory_order_relaxed);
 }
@@ -2172,7 +2343,6 @@ void SimulantAudioProcessor::getStateInformation(juce::MemoryBlock& destination)
     transport.normaliseManualGateForSave(state);
     state.setProperty("schemaVersion", stateSchemaVersion, nullptr);
     state.setProperty("instanceZoom", getInstanceZoom(), nullptr);
-    state.setProperty("sequencerColourLocked", isSequencerColourLocked(), nullptr);
     writeMidiMappingsToState(state);
     if (const auto xml = state.createXml())
         copyXmlToBinary(*xml, destination);
@@ -2184,29 +2354,20 @@ void SimulantAudioProcessor::setStateInformation(const void* data, int size)
     if (xml == nullptr || ! xml->hasTagName("SimulantParameters"))
         return;
     auto state = juce::ValueTree::fromXml(*xml);
-    if (static_cast<int>(state.getProperty("schemaVersion", 0))
-        != stateSchemaVersion)
+    if (completeCompatibleState(state, true).failed())
         return;
+    if (!validateSequencerTargetState(state)) return;
     const juce::ScopedLock lock(midiStateLock);
     restoreMidiMappingsFromState(state);
     setInstanceZoom(static_cast<int>(state.getProperty("instanceZoom", getInstanceZoom())));
-    const bool savedLock = static_cast<bool>(state.getProperty("sequencerColourLocked", false));
-    state.removeProperty("instanceZoom", nullptr);
-    state.removeProperty("sequencerColourLocked", nullptr);
-    restoringColour.store(true);
+    stripInstanceProperties(state);
     setSavedParameterState(state);
     parameters.replaceState(state);
-    // If the project is moved to a machine without the separate default file,
-    // retain its saved locked colour as the in-memory reference, without
-    // changing the user's global default on disk.
-    if (savedLock && !hasDefaultColour.load())
+    for (int bank = 0; bank < simulantfx::sequencer::bankCount; ++bank)
     {
-        for (size_t i = 0; i < colourIds.size(); ++i) defaultColour[i].store(colourValues[i]->load());
-        hasDefaultColour.store(true);
+        selectedWaveforms[static_cast<size_t>(bank)] = juce::jlimit(-1, 13, static_cast<int>(state.getProperty("waveform" + juce::String(bank + 1), 4)));
+        selectedUserSequences[static_cast<size_t>(bank)] = juce::File();
     }
-    colourMatches.store(matchesDefaultColour());
-    colourLocked.store(savedLock);
-    restoringColour.store(false);
     restoreRoutingState(state);
     transport.refreshManualGateAfterStateLoad();
 }

@@ -1537,7 +1537,7 @@ void SimulantTransportPanel::updateTimingModeText()
 }
 
 void SimulantTransportPanel::updateTargetHighlights(
-    juce::Colour accent, const std::function<bool(const juce::String&)>& isAssigned)
+    const std::function<std::optional<juce::Colour>(const juce::String&)>& assignedColour)
 {
     // Only headings change colour; the amount rotaries retain their own
     // envelope accents independently of sequencer assignment.
@@ -1546,7 +1546,7 @@ void SimulantTransportPanel::updateTargetHighlights(
         &wowValueLabel, &flutterValueLabel, &fluxValueLabel, &mixValueLabel };
     for (auto* label : labels)
     {
-        const auto colour = isAssigned(label->parameterId) ? accent : templateTheme::ink(sharedKnobLookAndFeel, juce::Colour(0xff8d949e));
+        const auto colour = assignedColour(label->parameterId).value_or(templateTheme::ink(sharedKnobLookAndFeel, juce::Colour(0xff8d949e)));
         if (label->findColour(juce::Label::textColourId) != colour)
         {
             label->setColour(juce::Label::textColourId, colour);

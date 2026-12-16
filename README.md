@@ -15,7 +15,7 @@
 
 # Introduction
 
-**Simulant** is a Windows x64 VST3 analogue-media simulation and creative playback effect by Dead Channel Audio. It combines thirteen independently switchable audio effects, including tape, vinyl, VHS, media degradation and TapeStopper, with flexible serial routing and a 32-step modulation sequencer.
+**Simulant** is a Windows x64 VST3 analogue-media simulation and creative playback effect by Dead Channel Audio. It combines thirteen independently switchable audio effects, including tape, vinyl, VHS, media degradation and TapeStopper, with flexible serial routing and three independent 32-step modulation sequencers with a shared Gate.
 
 Credits: Many thanks to Artvera for the logo and background graphics.
 
@@ -53,7 +53,7 @@ Credits: Many thanks to Artvera for the logo and background graphics.
 3. Set global MIX to 100% and disable other modules to audition the selected effect. Adjust its local BLEND and GAIN where available.
 4. Choose a profile or mode and adjust the controls. Hover over a control or heading for its description.
 5. Enable additional modules and use ROUTING to arrange their processing order.
-6. Open SEQ and drag eligible parameter headings to target slots for rhythmic modulation. TAPESTOP also has its own independent 64-step Play sequencer.
+6. Open SEQ, select SEQ 1, 2 or 3, enable the master and chosen bank, then drag eligible parameter headings to its target slots for rhythmic modulation. TAPESTOP also has its own independent 64-step Play sequencer.
 7. Adjust global MIX and OUT, then save a preset.
 
 
@@ -94,22 +94,23 @@ The diagram omits the selectable gate positions for clarity. Disabled modules re
 
 | Control | Function |
 |---|---|
-| Logo / Zoom | Click the logo or resize the window. 75–300% in 25% increments; Set as Default applies to new instances. DAW state stores individual zoom. |
+| Logo / Zoom | Click the logo or resize the window. The GUI Zoom menu displays the current percentage and offers 75–300% in 25% increments, with a tick at an exact match. Set as Default applies to new instances. DAW state stores individual zoom. |
 | Modules / LEDs | Select a panel independently of its power. All thirteen effects default off; power is saved, automatable and MIDI-learnable. ROUTING has no power LED. |
 | MIX / OUT | -100% dry, 0% balanced, 100% wet; output trim. Mix Lock preserves MIX when loading presets. |
-| THEME | 0% artwork, 50% centre gradient, 100% right gradient. The two surrounds remain separate. |
+| THEME | 0% artwork, 50% half-opacity artwork over the gradient, 100% gradient alone. The colour bar remains visible unless Hide Bar is selected. |
 | Power | Enable or bypass processing. |
 | Middle-click / double-click | Restore Init / saved preset value respectively. Both reset THEME to 50%. |
 | Randomise | Randomises safe non-positive output trim only. |
-| SEQ | Show or hide the sequencer. |
+| Shift-drag / Shift-scroll | Fine adjustment of knobs, sequencer steps and target Depth/Phase at one-fifth movement; discrete choices remain discrete. |
+| SEQ | Click the text to show or hide the sequencer. Click the separate green LED to enable or disable all modulation even when collapsed. Gate is controlled independently by its Mode. |
 
 #### Theme Editor and presets
 
-Click the gear to edit the 40 component colours. Select a swatch or enter six RGB hex digits in the preview. Copy/Paste, individual/all resets, Set as Default, Load, Save and Save As are available. Existing files require overwrite confirmation.
+Click the gear to edit the 41 component colours in a floating window that scales with the GUI zoom. Select a swatch or type/paste six RGB hex digits (optionally prefixed with #) in the preview. Copy/Paste, individual/all resets, Set as Default, Load, Save and Save As are available. Load lists themes recursively, with folders shown as submenus. Save confirms and writes the currently associated theme, or opens Save As if none is associated. Save As chooses a destination and confirms replacement of existing files.
 
-Defaults use `Settings/Theme.xml`; shared XML palettes appear under `Themes`, with a user-data fallback if portable Settings is unwritable. Rename older `.theme` files to `.xml`. Palette edits survive editor closure but are independent of DAW state, presets and HUE/SAT/LUM. HSL supports automation but not MIDI Learn.
+Defaults use `Settings/Theme.xml`; shared XML palettes appear under `Themes`, with a user-data fallback if portable Settings is unwritable. Rename older `.theme` files to `.xml`. Select Right Gradient Top / Colour Bar to access Hide Bar beside the component name. The bar stays opaque throughout the THEME range when visible and uses the exact top-gradient colour. Named themes and Set as Default save both the Hide Bar flag and the current THEME knob position alongside the colours. Loading a theme restores these choices; older themes without a Hide Bar flag show the bar, those without a THEME position use the factory 50%, and omitted colours use factory values. Reset All restores the factory colours, visible bar and 50% THEME. All 41 colours, THEME position and Hide Bar are global to this Simulant installation. Loading a named theme applies the complete theme to every instance. The plugin automatically stores the full last-used theme (including its named-file association) in `Settings/ActiveTheme.xml`, independent of PHI/DAW projects and effect presets. Closing/restarting the host restores this active theme; if no valid active theme exists, the saved default in `Settings/Theme.xml` is used. Unsaved edits to the active theme do not overwrite named themes or the saved default. Save/Save As and Set as Default still require the corresponding explicit action.
 
-The preset browser supports folders, favourites, copy/paste and stepping through presets. SAVE and SAVE AS confirm overwrites. Right-click a preset to delete it to the Recycle Bin after confirmation. Deleting the loaded preset preserves the sound but clears its file association.
+The preset browser supports folders, favourites, copy/paste and stepping through presets. SAVE and SAVE AS confirm overwrites. Right-click a preset for Copy, Paste, a separator and Delete (moves the file to the Recycle Bin after confirmation). Deleting the loaded preset preserves the sound but clears its file association. On initialisation, the plugin creates `Presets/Default/INIT.simulantpreset` from its factory settings if missing. It never replaces an existing INIT or automatically loads it in place of the current sound.
 
 With all modules off, the default audio path is transparent; MIX/OUT and Gate remain operational.
 
@@ -400,7 +401,7 @@ The three envelope tabs are PITCH (cyan/blue), FILTER (orange/brown) and VOLUME 
 
   When the Play sequencer relinquishes control, an old manual latch does not resume automatically.
 
-Assigned `::` parameter headings across the interface use the current sequencer HUE/SAT/LUM colour. Unassigned headings are grey. TAPESTOP amount knobs retain their own envelope-coloured rotary indicators.
+Assigned `::` parameter headings across the interface use the owning sequencer bank’s theme colour. Unassigned headings are grey. TAPESTOP amount knobs retain their own envelope-coloured rotary indicators.
 
 The 30-second tape history and 30-ms character buffer are preallocated. The off module still records its input history. No extra fixed latency is introduced. Envelope parameters are saved with the current preset/host state, and the original eight TAPESTOP modulation targets remain unchanged, with PITCH AMT appended as target 208. Earlier development states are not migrated.
 
@@ -470,34 +471,39 @@ Factory order: TAPESTOP → PLAYBACK → TAPE → VINYL → VHS → MOTION → W
 
 Select a numbered effect in ROUTING, then use EARLIER or LATER to move it one position towards the input or output. Read the chain left to right across the top row, then left to right across the bottom row. Dimmed effects are off but remain in the order. Use the independent amber module LEDs to turn effects on or off.
 
-RESET ORDER restores the factory order without changing any effect settings. Order is saved in plugin presets and host state; it is not an automatable parameter or modulation target. The two sequencers, global MIX/OUT and the Input/Effect/Output gate positions are unchanged.
+RESET ORDER restores the factory order without changing any effect settings. Order is saved in plugin presets and host state; it is not an automatable parameter or modulation target. The three shared modulation banks, independent TapeStopper Play sequencer, global MIX/OUT and Input/Effect/Output gate positions remain separate from effect ordering.
 
 Routing changes fade towards the gated input over approximately 20 ms, apply the new order, then fade back over approximately 20 ms. Existing engine histories and tails are retained, so stored audio may briefly reflect the previous order. Disabled TapeStopper still records its local input history as before. The chain is serial only; parallel processing and feedback routing are not implemented. No extra fixed latency is introduced.
 
 ### Sequencer and Gate
 
-The shared sequencer has 32 steps and 16 drag-and-drop targets, each with independent enable and depth.
+The three shared modulation sequencers each have 32 steps and 16 drag-and-drop target slots with independent enable, Depth and Phase. The header SEQ LED is the master modulation switch; the individual green LEDs beside SEQ 1/2/3 enable each bank. Selecting a bank changes only the edited view. By default the master and SEQ 1 are enabled, SEQ 2/3 are off, and all three waveform selectors display Sine.
 
 | Control | Function |
 |---|---|
-| RATE / HOST SYNC | Timing and host tempo synchronisation. |
+| RATE / HOST SYNC | Independent bank timing and host tempo synchronisation. SEQ 1 also provides the Gate clock. |
 | START / END / LINK | Playback range and linked adjustment. |
-| DIRECTION | Bounce, Loop, Once, Played, Random or Reverse. |
+| DIRECTION | Bounce, Forward, Once, Played, Random or Reverse (alphabetical order). |
 | Polarity | Unipolar +, Bipolar or Unipolar -. |
-| ATTACK / RELEASE | Smooth modulation transitions. |
-| DEPTH / OFFSET | Bipolar pattern shaping and offset; 0% is neutral. |
+| SQ ATT / SQ REL | Smooth modulation transitions. |
+| DEPTH / OFFSET | Small bipolar knobs for pattern shaping and offset, with centre-origin indicators and 0% at neutral. |
 | WAVEFORM / USER | Generate a shape or load a saved sequence; scroll to step through choices. |
-| ANIMATE / HUE / SAT / LUM | Animation and sequencer colours. |
-| STEPS / GATE arrows | Rotate the respective pattern. |
-| Gate states | Off, Short, Long or Rest; independent gate lengths. |
-| Gate routing | Input, Effect, Output or Off. |
-| ON / SEQ LED | Shared modulation power; SEQ text expands/collapses the panel. |
+| ANIMATE | Animate assigned parameter values. |
+| STEPS / GATE arrows | Rotate the selected bank’s modulation pattern or the common Gate pattern independently. |
+| Gate states | Off (closed), Short (open for 10–60% of the step), Long (open for 65–95%) or Rest (open throughout). SHORT and LONG set the respective lengths. |
+| Gate routing | Choose Off, Input, Effect or Output using the four amber radio options. Gate runs even with the SEQ master and every bank off. |
+| GT ATT / GT REL | Gate rise and fall times, 1–100 ms in 0.1 ms increments, Init 2 ms each. The two-stage envelope softens pulses and fades outgoing routes back to unity when switched or turned off. |
+| TARGETS | Each slot has its own enable, Depth and Phase (0–360°, with 360° equivalent to 0°). |
 
-Once plays the selected range on MIDI note-on, then stops modulation and releases Gate. Scroll a step to move its visible bar up or down in any polarity. Hold Shift before dragging or scrolling for one-fifth movement; discrete choices remain discrete.
+Once plays the selected range on MIDI note-on, then stops modulation and releases Gate when SEQ 1 supplies its clock. Scroll a step to move its visible bar up or down in any polarity. Hover over or adjust a step to see its number and current value alongside the usual tooltip. Step and Gate editing uses the standard arrow cursor. Hold Shift before dragging or scrolling a knob, step, Depth or Phase for fine movement; discrete choices remain discrete.
 
-Negative DEPTH contracts toward neutral; positive DEPTH expands toward full magnitude without rewriting stored steps. Return DEPTH and OFFSET to zero to recover the original shape.
+Negative DEPTH contracts toward neutral; positive DEPTH expands toward full magnitude without rewriting stored steps. Return DEPTH and OFFSET to zero to recover the original shape. Each target's Phase shifts its individual sampling position without modifying the original sequence.
 
-Drag eligible parameter headings into TARGETS. Sequence files (`.simulantseq`) store steps and gate settings, not target IDs. Presets (`.simulantpreset`) and host states use schema 29; older development states are rejected rather than migrated.
+Drag eligible parameter headings into TARGETS. Each parameter can belong to only one bank, including inactive banks; dropping an already assigned parameter in another slot offers Move or Keep. Sequence files (`.simulantseq`) store the edited bank’s steps and shared Gate settings, not target IDs. If Gate data is absent from a sequence file, the current Gate settings are retained.
+
+Inactive modulation grids and controls dim independently. Gate remains editable when Off and uses SEQ 1’s colour for its step cells only. Its timing controls in SEQ 1 remain active whenever Gate is running. The three bank colours are editable in the Theme window.
+
+Presets (`.simulantpreset`) and host states use schema 30. Schema 29 files load with preserved parameter and target IDs, factory defaults for added fields and obsolete fields ignored. Unsupported schemas or invalid known values are rejected. Loading does not overwrite old files. Save explicitly to write the current format.
 
 ### Portable data
 
@@ -507,9 +513,12 @@ The running plugin creates its data directory beside its VST3 file or bundle. Th
 Simulant_Data/
 ├── Settings/
 │   ├── Theme.xml
+│   ├── ActiveTheme.xml
 │   ├── ZoomDefault.txt
-│   └── SequencerColour.xml
+│   └── Settings.ini
 ├── Presets/
+│   ├── Default/
+│   │   └── INIT.simulantpreset
 │   └── *.simulantpreset
 ├── Sequences/
 │   └── *.simulantseq
@@ -525,19 +534,19 @@ MIDI Learn and existing assignments remain available when the plug-in’s own Po
 
 Click the MIDI socket beside Random, left-click an outlined parameter, then move a hardware MIDI CC control. The CC badge confirms the assignment. Right-click an outlined parameter to clear its assignment. Click the MIDI icon again to leave Learn mode. Mappings remain active with the editor closed and are stored only in each plugin instance’s DAW project state, not in effect presets or global settings.
 
-New instances and earlier states without a map start unassigned; old global MidiLearn.ini mappings are not imported. The header SEQ and expanded ON LEDs share one mapping with separate outlines. The host must deliver MIDI CC messages to the plug-in.
+New instances and earlier states without a map start unassigned; old global MidiLearn.ini mappings are not imported. The master SEQ LED and the three individual bank LEDs have separate mappings; per-target Depth and Phase support MIDI Learn. In MIDI Learn mode the cursor remains an arrow except inside a supported parameter outline, where it becomes a pointing hand. The host must deliver MIDI CC messages to the plug-in.
 
 
-For the shared 32-step sequencer, enable SEQ and MIDI Learn, then click the outlined STEPS arrow pair or GATE arrow pair and move a hardware control transmitting absolute MIDI CC values (0–127). Each pair has its own CC assignment. Every increase of one CC unit rotates right by one cell; every decrease of one rotates left by one cell.
+For the shared 32-step sequencers, open the SEQ panel, select the desired bank and enable MIDI Learn, then click the outlined STEPS arrow pair or the common GATE arrow pair and move a hardware control transmitting absolute MIDI CC values (0–127). Each pair has its own CC assignment. Every increase of one CC unit rotates right by one cell; every decrease of one rotates left by one cell.
 
-Larger changes rotate by the exact signed difference, wrapping across all 32 cells, even when intermediate messages arrive between updates. STEPS rotates values only; GATE rotates gate states only. Learning establishes the starting position without rotating the pattern; restored mappings use the first received value as their starting position. Mappings work with the editor closed while the host forwards MIDI.
+Larger changes rotate by the exact signed difference, wrapping across all 32 cells, even when intermediate messages arrive between updates. STEPS rotates values of the mapped bank only; GATE rotates the shared gate states only. Learning establishes the starting position without rotating the pattern; restored mappings use the first received value as their starting position. Mappings work with the editor closed while the host forwards MIDI.
 
 Right-click either outlined pair to clear it. Other MIDI controls remain unchanged. Relative encoder modes are not supported for these nudges; configure the controller or host to send absolute CC values.
 
 ### Shared interface controls
 
 - GUI Zoom: choose a percentage or resize the window. Only **Set as Default** changes the global `Settings/ZoomDefault.txt` preference. Host state restores each instance’s zoom independently of effect presets.
-- Sequencer colour lock: the padlock beside LUM saves and locks the current HSL as the default in `Settings/SequencerColour.xml`. Yellow overrides preset colours, grey allows them. Changing HSL away from the default unlocks; returning to it relocks. A manually unlocked matching colour stays unlocked until it is changed. DAW state saves the actual colour and lock state.
+- Sequencer colours: the global Theme Editor provides three individual bank swatches. The corresponding bank colours its steps and assigned headings; Gate step cells follow SEQ 1. The former HSL and colour-lock controls have been replaced.
 - MIDI Learn: WAVEFORM and USER can be assigned just like other dropdowns. CC values select items across the available list; USER uses the current file list and safely ignores an empty list. Sequence actions run on the message thread even with the editor closed.
 
 ### Contextual header displays
@@ -550,13 +559,13 @@ The latest detail peak is displayed in dBFS or percent. Capture is limited to th
 
 TAPESTOP shows actual transition travel and sequencer gate state. ECHO, SPACE and PLAYBACK show parameter-derived schematics, not measured impulse responses or captured waveforms. VINYL and DYNAMICS use existing DSP telemetry. ROUTING remains a non-audio ordering panel.
 
-The TARGETS depth dials use the product theme-bar accent independently of the sequencer HUE/SAT/LUM controls.
+The TARGETS Depth and Phase dials use the product theme-bar accent independently of the bank colours and Hide Bar.
 
 ## Build
 
 The released VST3 does not require compilation. The following instructions are for building from source.
 
-Place the project at `_Projects\Simulant` beside `_Projects\_Tools`. Keep `Resources\logo.png` (280 × 43 recommended) and `Resources\background.jpg` (910 × 470 recommended) in the project folder. The background is optional; missing or invalid artwork falls back to charcoal at the artwork end of THEME. Rebuild after replacing either artwork file. Future source updates exclude Resources.
+Place the project at `_Projects\Simulant` beside `_Projects\_Tools`. Keep `Resources\logo.png` (280 × 43 recommended) and `Resources\background.png` (910 × 470 recommended; JPG is accepted as a legacy fallback) in the project folder. The background is optional; missing or invalid artwork leaves the themed gradients visible. Rebuild after replacing either artwork file. Future source updates exclude Resources.
 
 Save your PHI session before building. Double-click `- Build.bat`; it forcibly closes any running `PolyHostInterface.exe` instance before building, so unsaved host changes may be lost. Close other VST3 hosts normally if they are using Simulant. The script expects:
 
@@ -568,15 +577,15 @@ The portable binary is written to `dist\Simulant.vst3`. If the build fails, send
 
 ## Testing
 
-- Build and check that the host identifies the plugin as Simulant, separately from the other suite plugins.
-- Load the default patch: with all modules off, OUT at 0 dB and the sequencer/gate inactive, the mono/stereo signal should pass unchanged. Test Power and MIX/OUT.
+- Build and check that the host identifies the plugin as Simulant v1.34.2, separately from the other suite plugins.
+- Load the default patch: with all modules off, OUT at 0 dB and no modulation targets assigned and Gate Off, the mono/stereo signal should pass unchanged. Test Power and MIX/OUT.
 - Select all fourteen module panels, switch several independent LEDs on/off, and verify the states survive preset save/load and host automation. Check identical functional help over each selector and its LED. TAPE, VINYL, VHS, MOTION, WEAR, NOISE, DIGITAL, TONE, DYNAMICS, SPACE, ECHO, PLAYBACK and TAPESTOP implement audio processing; ROUTING edits the signal chain.
 - With global MIX at 100%, test TAPESTOP STOP/START, retriggers, signed pitch speed, independent filter/volume, point addition/removal/curvature, local blend, character controls, Mute At, Full Speed Mute, host sync and 64-step Play pattern. Verify the nine Transport modulation targets, MIDI Learn, preset roundtrip and normal shutdown.
 - With TAPESTOP off and global MIX at 100%, enable TAPE, listen to each control and each FORMULA/SPEED setting; check 0% local BLEND, bypass, mono/stereo behaviour, gain, MIDI Learn, preset reload, modulation and CPU with TAPE on/off.
 - With TAPESTOP/TAPE off and global MIX at 100%, enable VINYL. Test each knob, RPM-linked dust/scratch periods, local blend at 0%, SKIP after at least one revolution (including Lock, RPM changes, silence and release), mono/stereo, MIDI Learn, automation, preset reload, sequencer assignment and bypass CPU. Verify PHI closes normally.
 - With other modules off and global MIX at 100%, enable VHS. Compare all FORMAT and DECK profiles, Linear/Hi-Fi and SP/LP/EP, listen to all controls, set SWITCH above zero to compare FIELD rates, test local BLEND at 0%, stereo/mono, automation, modulation, MIDI Learn, preset reload, CPU and shutdown.
 - Verify the portable `Simulant_Data` directory, preset (`.simulantpreset`) and user sequence (`.simulantseq`) save/load, parameter resets, zoom and popup behaviour.
-- Test the 32-step sequencer, its 16 target slots, gate, host automation and MIDI Learn, including editor-closed and bypass operation where the host forwards MIDI.
+- Test all three 32-step banks, each with 16 target slots, Depth/Phase, Move/Keep reassignment, independent playheads, automation and MIDI Learn with the editor open/closed and in host bypass where MIDI is forwarded. Test Gate with all modulation off, all routes, ONCE, live route changes and 1/2/100 ms GT ATT/GT REL.
 - In PHI and SAVIHost where available, open/close/reopen the editor, test multiple instances, and close the host normally. Confirm the process exits and the VST3 binary is unlocked.
 
 - Test MOTION rate/depth pairs and chorus, WEAR dropout rate/depth/length/recovery and damage, NOISE on silence and with FOLLOW enabled; verify each local blend at zero, mono/stereo, automation, MIDI Learn, modulation and normal host shutdown.
@@ -586,13 +595,13 @@ The portable binary is written to `dist\Simulant.vst3`. If the build fails, send
 
 - Test SPACE and ECHO individually with global MIX at 100%; verify wet tails, local dry blend, multi-head spacing, stereo cross-feedback, short-delay modulation, reset after bypass, automation, MIDI Learn and normal host shutdown. Check PLAYBACK operates with TAPESTOP off and confirm all fourteen selectors at 75% and 100% zoom.
 
-- In ROUTING, reorder ECHO before/after a strongly driven TAPE or DIGITAL module at global MIX 100%; listen for the order-dependent sound and check for switching clicks. Move TAPESTOP and PLAYBACK, test mono and stereo, and save/reload a non-default order in both a preset and a host project. Verify RESET ORDER changes no effect settings and that disabled effects and both gate sequencers behave normally.
+- In ROUTING, reorder ECHO before/after a strongly driven TAPE or DIGITAL module at global MIX 100%; listen for the order-dependent sound and check for switching clicks. Move TAPESTOP and PLAYBACK, test mono and stereo, and save/reload a non-default order in both a preset and a host project. Verify RESET ORDER changes no effect settings and that disabled effects and the shared Gate and independent TAPESTOP Play sequencer behave normally.
 
-- Foundation regression: enable several modules and assign up to 16 sequencer targets; compare sound and animated knob values while reassigning or disabling targets and toggling the sequencer. Test both host bypass and internal Power, including dry signal with loud effects and OUT at 0 dB; host bypass should retain normal host pass-through, internal Power preserves processing history.
+- Foundation regression: enable several modules and assign up to 16 targets per modulation bank; compare sound and animated knob values while reassigning or disabling targets and toggling the sequencer. Test both host bypass and internal Power, including dry signal with loud effects and OUT at 0 dB; host bypass should retain normal host pass-through, internal Power preserves processing history.
 
   Reload a current-format preset with a non-default routing order. Compare CPU with all modules disabled, one enabled and several enabled, with the sequencer off/on; repeat at different host buffer sizes. These are host checks, not a claim of verified measured CPU savings.
 
 
-- Assign a parameter to TARGETS and verify its depth dial matches the silver theme colour bar; HUE/SAT/LUM affects the sequencer grid and assigned headings independently.
+- Assign parameters to each bank and verify target colours, Depth/Phase dials, inactive controls and drop-down arrows against Template v0.1.80. Check THEME at 0/50/100%, Hide Bar and named/default-theme round trips. Load two different named themes with different colours, THEME positions and bar visibility; switch between them with two editors open, close/reopen the host and confirm the entire active theme is recalled. Loading old PHI projects or effect presets must not change the global theme. Test existing and missing INIT files, schema 29 and 30 presets/projects, and older XML themes with missing roles.
 
 See [Changelog.md](Changelog.md) for development history and [ROADMAP.md](ROADMAP.md) for planned development and verification status.

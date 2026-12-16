@@ -14,8 +14,7 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
-    void updateTargetHighlights(juce::Colour accent,
-                                const std::function<bool(const juce::String&)>& isAssigned);
+    void updateTargetHighlights(const std::function<std::optional<juce::Colour>(const juce::String&)>& assignedColour);
 
 private:
     void timerCallback() override;
