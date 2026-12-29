@@ -13,6 +13,8 @@
 
 ![Simulant](Resources/Simulant2.jpg)
 
+![Simulant](Resources/Simulant3.jpg)
+
 # Introduction
 
 **Simulant** is a Windows x64 VST3 analogue-media simulation and creative playback effect by Dead Channel Audio. It combines thirteen independently switchable audio effects, including tape, vinyl, VHS, media degradation and TapeStopper, with serial/parallel routing, individual stereo outputs and shared external sidechain control and three independent 32-step modulation sequencers with a shared Gate.
