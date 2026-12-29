@@ -6,6 +6,8 @@
 #include <vector>
 #include "SimulantTransportGate.h"
 #include "SimulantTransportCurves.h"
+#include "SimulantStopPerformance.h"
+#include "SimulantSidechain.h"
 
 class SimulantTransport final : private juce::AudioProcessorValueTreeState::Listener
 {
@@ -19,14 +21,19 @@ public:
 
     explicit SimulantTransport(juce::AudioProcessor& owner, juce::AudioProcessorValueTreeState& state);
     ~SimulantTransport() override;
+    int getEditorPageState() const noexcept { return editorPageState.load(std::memory_order_relaxed); }
+    void setEditorPageState(int value) noexcept { editorPageState.store(value, std::memory_order_relaxed); }
+    void rememberEditorPageState(int value);
     void prepareToPlay(double sampleRate, int channels);
-    void processBlock(juce::AudioBuffer<float>&, int blockOffset);
-    static constexpr int continuousControlCount = 9;
+    void processBlock(juce::AudioBuffer<float>&, int blockOffset, const simulantfx::sidechain::Sample* externalGate=nullptr, bool externalFreeze=false);
+    static constexpr int continuousControlCount = 14;
     const std::atomic<float>* getContinuousControl(int index) const noexcept { return continuousControls[static_cast<size_t>(index)]; }
     void setContinuousControls(const std::array<float, continuousControlCount>& values) noexcept { modulatedControls = values; controlsSupplied = true; }
     void idle(const juce::AudioBuffer<float>&, int start, int count) noexcept;
     static void addParameters(juce::AudioProcessorValueTreeState::ParameterLayout&);
     juce::AudioProcessorValueTreeState& getValueTreeState() noexcept;
+    struct TravelDisplay { float position; bool manual; };
+    TravelDisplay getTravelDisplay() const noexcept;
     float getVisualPosition() const noexcept;
     MotionDirection getMotionDirection() const noexcept;
     bool isFullSpeedMuteEnabled() const noexcept;
@@ -48,7 +55,7 @@ public:
     static float syncDivisionToSeconds (int divisionIndex, float bpm) noexcept;
     static juce::String syncDivisionName (int divisionIndex);
     static juce::String sequencerResolutionName (int resolutionIndex);
-    static constexpr int numSyncDivisions = 14;
+    static constexpr int numSyncDivisions = static_cast<int>(simulantfx::transportTiming::transitionNames.size());
     static constexpr int numSequencerSteps = 64;
     static constexpr int numSequencerResolutions = 13;
 
@@ -72,6 +79,7 @@ private:
     void resetWaveformTrace (float speed, float position) noexcept;
     void recordWaveformTrace (float speed, float position) noexcept;
     float readTapeSample (int channel) const noexcept;
+    float readTapeLag(int channel,double lag) const noexcept;
     float readCharacterSample (int channel, double delayInSamples) const noexcept;
     float nextFluxRandomUnit() noexcept;
 
@@ -90,6 +98,18 @@ private:
     int writePosition = 0;
     double readPosition = 0.0;
     double currentSampleRate = 48000.0;
+    simulantfx::stopPerformance::Engine performance;
+    std::atomic<float>* performanceMode=nullptr;
+    std::atomic<float>* performanceFree=nullptr;
+    std::atomic<int> editorPageState{0};
+    float manualSpeedSmooth=1.0f;
+    float previousManualTarget=1.0f, manualPitchSmooth=1.0f;
+    float performanceShapeSmooth=0.0f;
+    std::size_t manualDirection=0;
+    double performanceFreeSamples=0.0;
+    double performanceFreePpq=0.0;
+    int lastStopMode=0, modeFadeRemaining=0, modeFadeTotal=1;
+    std::array<float,2> lastPitchOutput{}, modeFadeFrom{};
 
     std::vector<std::vector<float>> characterBuffer;
     int characterBufferSize = 0;
@@ -107,6 +127,8 @@ private:
     float currentEnvelopeVolumeGain = 1.0f;
     float currentPitchCurveMix = 1.0f;
     float envelopeEffectSmoothingAmount = 1.0f;
+    float speedSmoothingAmount = 1.0f;
+    float currentTapeSpeedGain = 1.0f;
 
     float currentFluxVariation = 0.0f;
     float targetFluxVariation = 0.0f;
@@ -116,6 +138,8 @@ private:
 
     MotionState motionState = MotionState::fullSpeed;
     float currentSpeed = 1.0f;
+    float lastEffectiveSpeed = 1.0f;
+    bool manualTraceActive = false;
     float transitionStartPosition = 0.0f;
     int transitionPosition = 0;
     int transitionLength = 1;
@@ -138,6 +162,8 @@ private:
     bool previousHostPlaying = false;
 
     std::atomic<float> visualPosition { 0.0f };
+    // Display-only smoothed manual travel; never used by the timed DSP.
+    std::atomic<float> manualVisualPosition { 0.0f };
     std::atomic<MotionDirection> motionDirection { MotionDirection::inactive };
     std::atomic<float> currentBpm { 120.0f };
     std::array<std::atomic<float>, waveformSampleCount> waveformSamples {};

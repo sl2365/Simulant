@@ -63,7 +63,7 @@ public:
         for(auto i:{ceiling,makeup,output}) smooth.target[i]=media::gain(c[i]);
         if(immediate) smooth.current=smooth.target;
     }
-    void process(float& left,float& right,bool stereoInput, MeterSample* meter=nullptr) noexcept
+    void process(float& left,float& right,bool stereoInput, MeterSample* meter=nullptr, bool externalDetector=false, float sideLeft=0.0f, float sideRight=0.0f) noexcept
     {
         smooth.tick(); const auto& c=smooth.current; const float dryL=left,dryR=right;
         if (meter) { meter->gain=1.0f; meter->ceiling=c[ceiling]; }
@@ -73,7 +73,7 @@ public:
             s.fast+=fastPole*(level-s.fast); s.slow+=slowPole*(level-s.slow);
             return media::mix(level,std::sqrt(std::max(0.0f,s.rms)),c[detector]);
         };
-        const float dl=sense(channels[0],left), dr=stereoInput?sense(channels[1],right):dl;
+        const float dl=sense(channels[0],externalDetector?sideLeft:left), dr=stereoInput?sense(channels[1],externalDetector?sideRight:right):dl;
         const float linked=std::max(dl,dr);
         auto render=[&](Channel& s,float input,float level) noexcept {
             level=media::mix(level,linked,c[link]);

@@ -16,6 +16,7 @@ public:
     explicit SimulantAudioProcessorEditor(SimulantAudioProcessor&);
     ~SimulantAudioProcessorEditor() override;
     void paint(juce::Graphics&) override;
+    void paintOverChildren(juce::Graphics&) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent&) override;
     void mouseEnter(const juce::MouseEvent&) override;
@@ -310,11 +311,71 @@ private:
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>,
                simulantfx::modules::count> modulePowerAttachments;
     std::unique_ptr<SimulantTransportPanel> transportPanel;
-    std::array<juce::ToggleButton, simulantfx::routing::count> routingSlots;
-    juce::ToggleButton routingEarlier, routingLater, routingReset;
+    // Same click/drag separation as Dynamis' FX selector buttons.
+    class RoutingSlotButton final : public juce::ToggleButton
+    {
+    public:
+        std::function<void(const juce::MouseEvent&,bool)> onOrderDrag;
+        std::function<void(const juce::MouseEvent&)> onOrderDrop;
+        void mouseDown(const juce::MouseEvent& event) override
+        {
+            held=isEnabled() && event.mods.isLeftButtonDown();
+            dragged=false;
+            if(held) setState(juce::Button::buttonDown);
+        }
+        void mouseDrag(const juce::MouseEvent& event) override
+        {
+            if(!held || (!dragged && event.getDistanceFromDragStart()<4)) return;
+            const bool firstMove=!dragged;
+            dragged=true;
+            if(onOrderDrag) onOrderDrag(event,firstMove);
+        }
+        void mouseUp(const juce::MouseEvent& event) override
+        {
+            const bool wasHeld=held, wasDragged=dragged;
+            held=dragged=false;
+            const bool inside=getLocalBounds().contains(event.getPosition());
+            setState(inside?juce::Button::buttonOver:juce::Button::buttonNormal);
+            if(!wasHeld) return;
+            if(wasDragged) { if(onOrderDrop) onOrderDrop(event); }
+            else if(inside && isEnabled()) triggerClick();
+        }
+    private:
+        bool held=false, dragged=false;
+    };
+    std::array<RoutingSlotButton, simulantfx::routing::count> routingSlots;
+    juce::ToggleButton routingReset, routingSerial, routingParallelButton, routingMainButton;
+    class RoutingDiagram final : public juce::Component
+    {
+    public:
+        void setParallel(bool mode)
+        {
+            if(parallel!=mode) { parallel=mode; repaint(); }
+        }
+        void paint(juce::Graphics&) override;
+    private:
+        bool parallel=false;
+    };
+    RoutingDiagram routingDiagram;
+    simulantfx::routing::Packed routingDragOrder=simulantfx::routing::factoryPacked;
+    int routingDragFrom=-1, routingDragInsertion=-1;
+    juce::Point<int> routingDragPoint;
+    juce::Rectangle<int> routingDragMarker;
+    juce::Image routingDragImage;
+    juce::Label routingSCLabel;
+    std::array<juce::ToggleButton,5> routingSCOptions;
+    std::array<int,5> routingSCOptionValues{{-1,-1,-1,-1,-1}};
+    std::array<DetentedSlider,4> routingSCSliders;
+    std::array<juce::Label,4> routingSCLabels;
+    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>,4> routingSCAttachments;
+    std::size_t routingSCBound=simulantfx::routing::count;
     simulantfx::modules::Id routingSelection = simulantfx::modules::Id::transport;
     void updateRoutingControls();
-    void moveRoutingSelection(int direction);
+    void moveRoutingDrag(const juce::MouseEvent&,std::size_t slot,bool firstMove);
+    void finishRoutingDrag(const juce::MouseEvent&);
+    void cancelRoutingDrag();
+    void updateRoutingInsertion(juce::Point<int>);
+    bool canDragRouting() const;
     std::size_t selectedModule = 0;
     std::uint32_t lastVinylDisplayWord = 0;
     void paintVinylHeader(juce::Graphics&) const;

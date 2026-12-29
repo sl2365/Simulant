@@ -112,7 +112,7 @@ public:
         if (selected >= 6) pending |= actions;
         countdown = pending ? actionOffset(static_cast<int>(std::lround(smooth.target[quantise])), playing, ppq, bpm, sr, samples) : -1;
     }
-    void process(float& left, float& right, bool stereoInput) noexcept
+    void process(float& left, float& right, bool stereoInput, bool externalRetrigger=false) noexcept
     {
         if (!capacity) return;
         smooth.tick(); const auto& c = smooth.current;
@@ -139,6 +139,10 @@ public:
             }
         }
         if (countdown >= 0) --countdown;
+        if(externalRetrigger && selected>=6 && captured)
+        {
+            startFade(); loopPhase=0; freezePhase={{-1.0,-1.0}}; freezeOffset={};
+        }
         const int newDirection = selected >= 7 ? static_cast<int>(std::lround(smooth.target[direction])) : 0;
         if (newDirection != activeDirection)
         {

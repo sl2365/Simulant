@@ -85,37 +85,40 @@ inline Order moved(Order order, std::size_t from, std::size_t to) noexcept
 class Transition
 {
 public:
-    void reset(Packed wanted, int fadeSamples) noexcept
+    void reset(Packed wanted, int fadeSamples, bool parallel = false) noexcept
     {
         active = valid(wanted) ? wanted : factoryPacked;
         order = unpack(active);
-        length = std::max(1, fadeSamples);
+        activeParallel=parallel;
+        length = (std::max)(1, fadeSamples);
         level = length;
         descending = false;
     }
-    int beginChunk(Packed wanted, int maximum) noexcept
+    int beginChunk(Packed wanted, int maximum, bool parallel = false) noexcept
     {
         if (!valid(wanted)) wanted = factoryPacked;
-        if (wanted != active && level == 0)
+        if ((wanted != active || parallel != activeParallel) && level == 0)
         {
             active = wanted;
             order = unpack(active);
+            activeParallel=parallel;
         }
-        descending = wanted != active;
-        return descending ? std::min(maximum, level) : maximum;
+        descending = wanted != active || parallel != activeParallel;
+        return descending ? (std::min)(maximum, level) : maximum;
     }
     float nextGain() noexcept
     {
         if (!descending && level == length) return 1.0f;
-        if (descending) level = std::max(0, level - 1);
-        else level = std::min(length, level + 1);
+        if (descending) level = (std::max)(0, level - 1);
+        else level = (std::min)(length, level + 1);
         return static_cast<float>(level) / static_cast<float>(length);
     }
     const Order& currentOrder() const noexcept { return order; }
+    bool isParallel() const noexcept { return activeParallel; }
 private:
     Packed active = factoryPacked;
     Order order = factoryOrder;
     int length = 1, level = 1;
-    bool descending = false;
+    bool descending = false, activeParallel=false;
 };
 }

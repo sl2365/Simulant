@@ -34,7 +34,7 @@ inline constexpr std::array<Info, count> info {{
     { "ECHO", "echoEnabled", "Multi-head tape echoes, feedback degradation and flanging." },
     { "PLAYBACK", "creativeEnabled", "Buffered variable-speed, reverse, scratch, stretch and repeated playback." },
     { "TAPESTOP", "transportEnabled", "Tape stopping and starting with shaped speed transitions." },
-    { "ROUTING", nullptr, "Arrange the serial processing order of all thirteen audio effects." }
+    { "ROUTING", nullptr, "Choose serial or parallel processing, individual outputs and per-effect sidechain behaviour." }
 }};
 
 inline constexpr std::size_t index(Id id) noexcept

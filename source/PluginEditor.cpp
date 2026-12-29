@@ -3336,7 +3336,7 @@ void SimulantAudioProcessorEditor::LookAndFeel::drawToggleButton(
         button.getProperties().getWithDefault("standardTextButton", false));
     const bool midiIcon = static_cast<bool>(button.getProperties().getWithDefault("midiLearnIcon", false));
     const bool yellowActive = static_cast<bool>(button.getProperties().getWithDefault("yellowActive", false));
-    const bool active = button.getToggleState();
+    const bool active = static_cast<bool>(button.getProperties().getWithDefault("sequencedFreeze",button.getToggleState()));
     // Use the visual state for icon colours without disabling Gate editing.
     const bool dimmed = sequencerDimmed(button);
     const bool enabled = button.isEnabled() && ! dimmed;
@@ -3362,24 +3362,54 @@ void SimulantAudioProcessorEditor::LookAndFeel::drawToggleButton(
     if (shouldDrawButtonAsDown)
         activeColour = activeColour.darker(0.15f);
 
+    const bool freezeModeLed = static_cast<bool>(button.getProperties()
+        .getWithDefault("freezeModeLed", false));
+    const bool freezeSyncLed = static_cast<bool>(button.getProperties()
+        .getWithDefault("freezeSyncLed", false));
+    if (freezeModeLed || freezeSyncLed)
+    {
+        const auto led = juce::Rectangle<float>(
+            dca::compactRadio::smallSequencerDiameter,
+            dca::compactRadio::smallSequencerDiameter)
+            .withCentre({ bounds.getCentreX(), 18.0f });
+        if (active && enabled)
+        {
+            g.setColour(activeColour.withAlpha(0.20f));
+            g.fillEllipse(led.expanded(3.0f));
+        }
+        g.setColour(active && enabled ? activeColour
+                                      : templateTheme::ink(*this, juce::Colour(0xff343940)));
+        g.fillEllipse(led);
+        g.setColour(active && enabled ? activeColour.brighter(0.30f)
+                                      : templateTheme::ink(*this, juce::Colour(0xff596069)));
+        g.drawEllipse(led, 1.0f);
+        g.setColour(templateTheme::ink(*this, knobLabelColour));
+        g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
+        g.drawText(freezeSyncLed ? "S" : active ? "T" : "M",
+                   0, 0, button.getWidth(), 12,
+                   juce::Justification::centred, false);
+        return;
+    }
+
     if (snowflakeIcon || listIcon || themeGearIcon || presetArrowDirection != 0
         || saveIcon || saveAsIcon || folderIcon || rangeLinkIcon
         || randomIcon || mixLockIcon || standardTextButton || midiIcon)
     {
         const auto buttonBounds = bounds.reduced(0.5f);
-        if (! mixLockIcon)
+        const bool holdCrystal = snowflakeIcon && static_cast<bool>(button.getProperties().getWithDefault("holdCrystal",false));
+        if (! mixLockIcon || static_cast<bool>(button.getProperties().getWithDefault("lockSurround", false)))
         {
-            g.setColour(active && enabled ? (yellowActive ? templateTheme::ink(*this, juce::Colour(0xff47432c)) : activeColour.darker(0.32f))
+            g.setColour(holdCrystal && active && enabled ? juce::Colour(0xff253e52) : active && enabled ? (yellowActive ? templateTheme::ink(*this, juce::Colour(0xff47432c)) : activeColour.darker(0.32f))
                                          : templateTheme::ink(*this, juce::Colour(0xff242a30)));
             g.fillRoundedRectangle(buttonBounds, 3.0f);
-            g.setColour(active && enabled ? (yellowActive ? templateTheme::ink(*this, knobIndicatorColour) : activeColour.brighter(0.12f))
+            g.setColour(holdCrystal && active && enabled ? juce::Colour(0xff69bfff) : active && enabled ? (yellowActive ? templateTheme::ink(*this, knobIndicatorColour) : activeColour.brighter(0.12f))
                                          : (shouldDrawButtonAsHighlighted
                                                 ? templateTheme::ink(*this, knobLabelColour)
                                                 : templateTheme::ink(*this, juce::Colour(0xff59616a))));
             g.drawRoundedRectangle(buttonBounds, 3.0f, 1.0f);
         }
 
-        const auto iconColour = mixLockIcon
+        const auto iconColour = mixLockIcon && ! yellowActive
             ? (active && enabled ? activeColour
                                  : templateTheme::ink(*this, juce::Colour(0xff69717b)))
             : presetArrowDirection != 0
@@ -3448,6 +3478,37 @@ void SimulantAudioProcessorEditor::LookAndFeel::drawToggleButton(
                        centre.x + 2.0f * iconScale,
                        centre.y + 1.5f * iconScale,
                        1.4f * iconScale);
+        }
+        else if (holdCrystal)
+        {
+            if (active && enabled)
+                g.setColour(juce::Colour(0xffc8ecff));
+            const bool inset=static_cast<bool>(button.getProperties().getWithDefault("freezeTargetInset",false));
+            const auto centre = (inset?bounds.withTrimmedLeft(16.0f):bounds).getCentre();
+            const float radius = (inset?26.0f:juce::jmin(bounds.getWidth(), bounds.getHeight())) * 0.35f;
+            juce::Path crystal;
+            for (int arm = 0; arm < 6; ++arm)
+            {
+                const float angle = juce::MathConstants<float>::pi
+                    * (static_cast<float>(arm) / 3.0f - 0.5f);
+                const juce::Point<float> d(std::cos(angle), std::sin(angle));
+                const juce::Point<float> n(-d.y, d.x);
+                crystal.startNewSubPath(centre);
+                crystal.lineTo(centre + d * radius);
+                for (const float fraction : { 0.43f, 0.73f })
+                {
+                    const auto root = centre + d * (radius * fraction);
+                    for (const float side : { -1.0f, 1.0f })
+                    {
+                        crystal.startNewSubPath(root);
+                        crystal.lineTo(root + d * (radius * 0.20f)
+                                         + n * (side * radius * 0.22f));
+                    }
+                }
+            }
+            g.strokePath(crystal, juce::PathStrokeType(
+                1.15f, juce::PathStrokeType::curved,
+                juce::PathStrokeType::rounded));
         }
         else if (snowflakeIcon)
         {
@@ -4617,28 +4678,94 @@ SimulantAudioProcessorEditor::SimulantAudioProcessorEditor(SimulantAudioProcesso
             routingSelection = processor.getRoutingOrder()[i];
             updateRoutingControls();
         };
+        routingSlots[i].onOrderDrag=[this,i](const juce::MouseEvent& event,bool firstMove)
+        { moveRoutingDrag(event,i,firstMove); };
+        routingSlots[i].onOrderDrop=[this](const juce::MouseEvent& event)
+        { finishRoutingDrag(event); };
     }
-    configureRouteButton(routingEarlier);
-    configureRouteButton(routingLater);
     configureRouteButton(routingReset);
-    routingEarlier.setButtonText("< EARLIER");
-    routingEarlier.setName("Earlier");
-    routingEarlier.setTooltip("Move the selected effect one position towards the input.");
-    routingLater.setButtonText("LATER >");
-    routingLater.setName("Later");
-    routingLater.setTooltip("Move the selected effect one position towards the output.");
+    configureRouteButton(routingMainButton);
+    for(auto* button:{&routingSerial,&routingParallelButton})
+    {
+        dca::compactRadio::configure(*button);
+        button->setClickingTogglesState(false);
+        routingPanel.addAndMakeVisible(*button);
+    }
+    routingSerial.setButtonText("SERIAL");
+    routingParallelButton.setButtonText("PARALLEL");
+    routingMainButton.setButtonText("MAIN");
+    routingSerial.setName("SERIAL");
+    routingParallelButton.setName("PARALLEL");
+    routingSerial.setTooltip("Each output contains its own effect plus the preceding effects. MAIN carries the complete chain.");
+    routingParallelButton.setTooltip("Each effect receives the original input independently. MAIN mixes the active branches; individual outputs work even with MAIN off.");
+    routingDiagram.setInterceptsMouseClicks(false,false);
+    routingPanel.addAndMakeVisible(routingDiagram);
+    routingMainButton.setTooltip("Enable the main stereo output. Turn off when monitoring only individual outputs.");
+    const auto setRoutingBool=[this](const char* id,bool value)
+    {
+        if(auto* p=processor.parameters.getParameter(id))
+        {
+            p->beginChangeGesture(); p->setValueNotifyingHost(value?1.0f:0.0f); p->endChangeGesture();
+        }
+        updateRoutingControls();
+    };
+    routingSerial.onClick=[setRoutingBool]{setRoutingBool("routing_parallel",false);};
+    routingParallelButton.onClick=[setRoutingBool]{setRoutingBool("routing_parallel",true);};
+    routingMainButton.onClick=[this,setRoutingBool]{setRoutingBool("routing_main",!routingMainButton.getToggleState());};
+    // Use the same compact radio renderer as TAPESTOP MODE and the
+    // exact compact sequencer rotary/value styling, not native controls.
+    dca::compactRadio::configureHeading(routingSCLabel);
+    routingSCLabel.setText("SIDECHAIN",juce::dontSendNotification);
+    routingSCLabel.setJustificationType(juce::Justification::centred);
+    routingPanel.addAndMakeVisible(routingSCLabel);
+    for(std::size_t i=0;i<routingSCOptions.size();++i)
+    {
+        auto& button=routingSCOptions[i];
+        dca::compactRadio::configure(button);
+        button.setClickingTogglesState(false);
+        button.setName("Sidechain Mode");
+        button.onClick=[this,i]
+        {
+            const int value=routingSCOptionValues[i];
+            if(value<0 || routingSCBound>=simulantfx::routing::count) return;
+            if(auto* parameter=processor.parameters.getParameter(processor.sidechainParameterId(routingSCBound,"mode")))
+                if(parameter->convertFrom0to1(parameter->getValue())!=static_cast<float>(value))
+                    setParameterActualValue(parameter,static_cast<float>(value));
+            updateRoutingControls();
+        };
+        routingPanel.addChildComponent(button);
+    }
+    const std::array<const char*,4> names{{"THRESHOLD","AMOUNT","ATTACK","RELEASE"}};
+    for(std::size_t i=0;i<routingSCSliders.size();++i)
+    {
+        auto& slider=routingSCSliders[i];
+        slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        slider.setTextBoxStyle(juce::Slider::TextBoxBelow,false,72,18);
+        slider.setMouseDragSensitivity(80);
+        slider.setColour(juce::Slider::rotarySliderFillColourId,knobIndicatorColour);
+        slider.setColour(juce::Slider::textBoxTextColourId,knobValueColour);
+        slider.setColour(juce::Slider::textBoxBackgroundColourId,juce::Colours::transparentBlack);
+        slider.setColour(juce::Slider::textBoxOutlineColourId,juce::Colours::transparentBlack);
+        slider.setName(names[i]); slider.setTooltip(juce::String("Sidechain ")+names[i]);
+        routingPanel.addAndMakeVisible(slider);
+        auto& label=routingSCLabels[i];
+        label.setText(i==0?"THRESH":names[i],juce::dontSendNotification);
+        label.setFont(juce::Font(juce::FontOptions(10.5f,juce::Font::bold)));
+        label.setColour(juce::Label::textColourId,knobLabelColour);
+        label.setBorderSize(juce::BorderSize<int>(0));
+        label.setJustificationType(juce::Justification::centred);
+        routingPanel.addAndMakeVisible(label);
+    }
     routingReset.setButtonText("RESET ORDER");
     routingReset.setName("Reset Order");
     routingReset.setTooltip("Restore the factory serial signal chain without changing effect settings.");
-    routingEarlier.onClick = [this] { moveRoutingSelection(-1); };
-    routingLater.onClick = [this] { moveRoutingSelection(1); };
     routingReset.onClick = [this]
     {
         processor.setRoutingOrder(simulantfx::routing::factoryOrder);
         updateRoutingControls();
     };
     updateRoutingControls();
-    selectedModule = juce::jmin(processor.editorSelectedModule, simulantfx::modules::count - 1);
+    selectedModule = juce::jmin(processor.editorSelectedModule.load(), simulantfx::modules::count - 1);
     updateModuleVisibility();
 
     const auto trackLockedMix = [this](Dial& dial)
@@ -5141,6 +5268,7 @@ void SimulantAudioProcessorEditor::refreshComponentTheme()
     observedThemeRevision = processor.componentThemeRevision();
     lookAndFeel.setThemePalette(palette);
     zoomLookAndFeel.setThemePalette(palette);
+    routingDiagram.repaint();
     if (themeDial != nullptr)
     {
         // Refresh from the complete global theme without writing stale local UI values.
@@ -5208,10 +5336,94 @@ void SimulantAudioProcessorEditor::paintPanelSurround(
                                   backgroundImage,theme,processor.componentPalette());
 }
 
+void SimulantAudioProcessorEditor::RoutingDiagram::paint(juce::Graphics& g)
+{
+    // Compact vector rendition of the illustrated three-effect example.
+    // Use the reference amber/blue/grey colours at the factory theme;
+    // preserve the semantic colour roles for custom themes.
+    const auto& palette=templateTheme::getPalette(getLookAndFeel());
+    const auto neutral=templateTheme::resolve(palette,templateTheme::headerBorder,juce::Colour(0xff767676));
+    const auto amber=templateTheme::resolve(palette,templateTheme::indicator,juce::Colour(0xffa99b56));
+    const auto blue=templateTheme::resolve(palette,templateTheme::effectAccent,juce::Colour(0xff76a7ba));
+    const auto neutralFill=templateTheme::resolve(palette,templateTheme::headerFill,juce::Colour(0xff232323));
+    const auto effectFill=neutralFill.interpolatedWith(amber,0.12f);
+    const auto outputFill=neutralFill.interpolatedWith(blue,0.12f);
+    const auto caption=templateTheme::resolve(palette,templateTheme::value,juce::Colour(0xffe6e6e6));
+
+    const auto line=[&](float x1,float y1,float x2,float y2,juce::Colour colour)
+    {
+        g.setColour(colour);
+        g.drawLine(x1,y1,x2,y2,1.0f);
+    };
+    const auto block=[&](int x,int y,int w,int h,const juce::String& text,
+                         juce::Colour edge,juce::Colour fill,bool bold=false)
+    {
+        const auto box=juce::Rectangle<float>(static_cast<float>(x),static_cast<float>(y),
+            static_cast<float>(w),static_cast<float>(h));
+        g.setColour(fill); g.fillRoundedRectangle(box,3.0f);
+        g.setColour(edge); g.drawRoundedRectangle(box.reduced(.5f),3.0f,1.0f);
+        g.setColour(caption);
+        g.setFont(juce::FontOptions(8.5f,bold?juce::Font::bold:juce::Font::plain));
+        g.drawFittedText(text,x+2,y,w-4,h,juce::Justification::centred,1,1.0f);
+    };
+    const std::array<const char*,3> names{{"TAPE","VINYL","TAPESTOP"}};
+    if(!parallel)
+    {
+        // Serial taps contain the current stage and everything upstream.
+        constexpr std::array<int,3> xs{{31,84,137}};
+        line(24,17,31,17,neutral);
+        line(79,17,84,17,neutral);
+        line(132,17,137,17,neutral);
+        for(int x:xs) line(static_cast<float>(x+24),26.0f,static_cast<float>(x+24),45.0f,blue);
+        // Main is fed by the final stage, not by the host's OUT 3 bus.
+        line(161,35,190,35,neutral);
+        line(190,35,190,70,neutral);
+        line(190,70,161,70,neutral);
+        line(161,70,161,77,neutral);
+        block(2,8,22,18,"IN",neutral,neutralFill);
+        for(std::size_t i=0;i<xs.size();++i)
+        {
+            block(xs[i],8,48,18,names[i],amber,effectFill,true);
+            block(xs[i],45,48,17,"OUT "+juce::String(static_cast<int>(i)+1),blue,outputFill);
+        }
+        block(137,77,48,17,"MAIN OUT",neutral,neutralFill);
+    }
+    else
+    {
+        // Parallel taps and the main mix branch from the same post-FX
+        // signal. The main lines bypass the individual output boxes, since
+        // enabling a host output bus is not required for the main mix.
+        constexpr std::array<int,3> xs{{3,67,131}};
+        // Input centre aligns exactly with the middle (FX2) block.
+        line(92,16,92,20,neutral);
+        line(28,20,156,20,neutral);
+        for(int x:xs)
+        {
+            const float centre=static_cast<float>(x+25);
+            // The 14 px gap between blocks gives each return rail a
+            // 7 px clearance from the preceding and following boxes.
+            // Continue the same spacing beyond OUT 3.
+            const float busX=static_cast<float>(x+57);
+            line(centre,20,centre,24,neutral);
+            line(centre,40,centre,51,blue);
+            line(centre,44,busX,44,neutral);
+            line(busX,44,busX,73,neutral);
+        }
+        line(60,73,188,73,neutral);
+        line(92,73,92,79,neutral);
+        block(67,2,50,14,"INPUT",neutral,neutralFill);
+        for(std::size_t i=0;i<xs.size();++i)
+        {
+            block(xs[i],24,50,16,names[i],amber,effectFill,true);
+            block(xs[i],51,50,17,"OUT "+juce::String(static_cast<int>(i)+1),blue,outputFill);
+        }
+        block(67,79,50,15,"MAIN MIX",neutral,neutralFill);
+    }
+}
+
 void SimulantAudioProcessorEditor::updateRoutingControls()
 {
     const auto order = processor.getRoutingOrder();
-    std::size_t selected = 0;
     for (std::size_t i = 0; i < order.size(); ++i)
     {
         const auto& info = simulantfx::modules::info[simulantfx::modules::index(order[i])];
@@ -5222,29 +5434,186 @@ void SimulantAudioProcessorEditor::updateRoutingControls()
         {
             slot.setButtonText(label);
             slot.setName(name);
-            slot.setTooltip(info.description);
+            slot.setTooltip(juce::String(info.description)+" Click to select Sidechain settings; drag between effects to insert in the serial order.");
         }
         const bool isSelected = order[i] == routingSelection;
         slot.setToggleState(isSelected, juce::dontSendNotification);
         slot.setAlpha(isSelected || processor.isModuleEnabled(order[i]) ? 1.0f : 0.55f);
-        if (isSelected) selected = i;
     }
-    routingEarlier.setEnabled(selected > 0);
-    routingLater.setEnabled(selected + 1 < order.size());
-    routingReset.setEnabled(order != simulantfx::routing::factoryOrder);
+    const bool parallel=processor.isRoutingParallel();
+    routingSerial.setToggleState(!parallel,juce::dontSendNotification);
+    routingParallelButton.setToggleState(parallel,juce::dontSendNotification);
+    // Hover is a visual preview only: neither the radio state nor APVTS
+    // routing parameters are written by this path.
+    routingDiagram.setParallel(routingParallelButton.isMouseOver()?true:
+        routingSerial.isMouseOver()?false:parallel);
+    routingMainButton.setToggleState(processor.parameters.getRawParameterValue("routing_main")->load()>=.5f,juce::dontSendNotification);
+    routingReset.setEnabled(!parallel && order != simulantfx::routing::factoryOrder);
+    if(routingDragFrom>=0 && (parallel || routingDragOrder!=simulantfx::routing::pack(order)))
+        cancelRoutingDrag();
+    const auto module=simulantfx::modules::index(routingSelection);
+    if(module!=routingSCBound)
+    {
+        for(auto& attachment:routingSCAttachments) attachment.reset();
+        routingSCBound=module;
+        const auto choices=processor.sidechainChoices(module);
+        auto sorted=choices; sorted.sort(true);
+        // OFF always leads the group; keep the other choices alphabetical
+        // without changing the persisted parameter choice IDs.
+        const int offIndex=sorted.indexOf("Off");
+        if(offIndex>=0)
+        {
+            sorted.remove(offIndex);
+            sorted.insert(0,"Off");
+        }
+        const int headingY=56+(5-sorted.size())*8;
+        routingSCLabel.setBounds(284,headingY,73,13);
+        for(std::size_t i=0;i<routingSCOptions.size();++i)
+        {
+            auto& button=routingSCOptions[i];
+            const bool available=static_cast<int>(i)<sorted.size();
+            routingSCOptionValues[i]=available?choices.indexOf(sorted[static_cast<int>(i)]):-1;
+            button.setVisible(available);
+            if(available)
+            {
+                const auto name=sorted[static_cast<int>(i)];
+                button.setButtonText(name.toUpperCase());
+                button.setTooltip("Sidechain: "+name);
+                button.setBounds(285,headingY+15+static_cast<int>(i)*16,73,16);
+            }
+            else button.setToggleState(false,juce::dontSendNotification);
+        }
+        const std::array<const char*,4> fields{{"threshold","amount","attack","release"}};
+        const std::array<const char*,4> units{{"dB","%","ms","ms"}};
+        for(std::size_t i=0;i<fields.size();++i)
+        {
+            auto& slider=routingSCSliders[i];
+            const auto id=processor.sidechainParameterId(module,fields[i]);
+            routingSCAttachments[i]=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+                processor.parameters,id,slider);
+            // Attachments install the parameter's formatter. Override after
+            // rebinding, exactly as on the sequencer's Gate time controls.
+            const auto unit=juce::String(units[i]);
+            slider.textFromValueFunction=[i,unit](double value)
+            {
+                const int decimals=i>=2 && value<10.0 && std::abs(value-std::round(value))>=0.05?1:0;
+                return juce::String(value,decimals)+unit;
+            };
+            slider.valueFromTextFunction=[](const juce::String& value){return value.getDoubleValue();};
+            slider.updateText();
+            slider.onInitReset=[this,i,id]
+            {
+                if(auto* parameter=processor.parameters.getParameter(id))
+                    routingSCSliders[i].setValue(parameter->convertFrom0to1(parameter->getDefaultValue()),juce::sendNotificationSync);
+            };
+            slider.onSavedStateReset=[this,i,id]
+            {
+                if(const auto value=processor.getSavedParameterValue(id))
+                {
+                    routingSCSliders[i].setValue(*value,juce::sendNotificationSync);
+                    return true;
+                }
+                return false;
+            };
+        }
+    }
+    const int mode=juce::roundToInt(processor.parameters.getRawParameterValue(processor.sidechainParameterId(module,"mode"))->load());
+    for(std::size_t i=0;i<routingSCOptions.size();++i)
+        routingSCOptions[i].setToggleState(routingSCOptionValues[i]>=0 && routingSCOptionValues[i]==mode,juce::dontSendNotification);
+    const bool detector=module==simulantfx::modules::index(simulantfx::modules::Id::dynamics) && mode==3;
+    // Bus availability is not the selected effect's sidechain state. Keep
+    // this detail in contextual help instead of an always-on status caption.
+    routingSCLabel.setTooltip(juce::String(simulantfx::modules::info[module].name)+" Sidechain — "+
+        (mode==0?"Off":!processor.hasSidechainInput()?"host sidechain input unavailable":detector?"uses Dynamics detector":"host sidechain input available"));
+    for(std::size_t i=0;i<routingSCSliders.size();++i)
+    {
+        const bool enabled=mode!=0 && !detector && (i!=1 || mode<=2);
+        auto& slider=routingSCSliders[i];
+        auto& label=routingSCLabels[i];
+        slider.getProperties().set("sequencerDimmed",!enabled);
+        label.getProperties().set("sequencerDimmed",!enabled);
+        if(slider.isEnabled()!=enabled)
+        {
+            slider.setEnabled(enabled);
+            slider.repaint();
+            label.repaint();
+        }
+    }
 }
 
-void SimulantAudioProcessorEditor::moveRoutingSelection(int direction)
+bool SimulantAudioProcessorEditor::canDragRouting() const
 {
-    const auto order = processor.getRoutingOrder();
-    const auto found = std::find(order.begin(), order.end(), routingSelection);
-    if (found == order.end()) return;
-    const auto from = static_cast<int>(found - order.begin());
-    const int to = from + direction;
-    if (to < 0 || to >= static_cast<int>(order.size())) return;
-    processor.setRoutingOrder(simulantfx::routing::moved(order,
-        static_cast<std::size_t>(from), static_cast<std::size_t>(to)));
+    return isShowing() && !presetBrowserOpen && !processor.isRoutingParallel()
+        && selectedModule==simulantfx::modules::index(simulantfx::modules::Id::routing)
+        && (midiLearnOverlay==nullptr || !midiLearnOverlay->isVisible());
+}
+
+void SimulantAudioProcessorEditor::updateRoutingInsertion(juce::Point<int> point)
+{
+    routingDragInsertion=-1;
+    routingDragMarker={};
+    // Treat the slots as one continuous chain across two rows. The marker
+    // sits in a gap rather than outlining an effect. The final RESET cell
+    // is not an effect and cannot be dragged or dropped onto.
+    constexpr int left=10, pitch=84, width=80, height=23, firstY=3, rowPitch=26;
+    if(point.y<firstY || point.y>=firstY+rowPitch+height) return;
+    const int row=point.y<firstY+rowPitch?0:1;
+    const int columns=row==0?7:6;
+    const int right=left+(columns-1)*pitch+width;
+    if(point.x<left-8 || point.x>=right+4) return;
+    const int gap=juce::jlimit(0,columns,(point.x-left+pitch-width/2)/pitch);
+    routingDragInsertion=row*7+gap;
+    const int markerX=left+gap*pitch-2;
+    const int destination=routingDragInsertion>routingDragFrom?routingDragInsertion-1:routingDragInsertion;
+    if(destination==routingDragFrom) { routingDragInsertion=-1; return; }
+    routingDragMarker=juce::Rectangle<int>(markerX-1,firstY+row*rowPitch,3,height);
+}
+
+void SimulantAudioProcessorEditor::moveRoutingDrag(const juce::MouseEvent& event,std::size_t slot,bool firstMove)
+{
+    if(!canDragRouting()) { cancelRoutingDrag(); return; }
+    auto& panel=modulePanels[simulantfx::modules::index(simulantfx::modules::Id::routing)];
+    const auto order=processor.getRoutingOrder();
+    if(firstMove)
+    {
+        cancelRoutingDrag();
+        if(slot>=order.size()) return;
+        routingDragOrder=simulantfx::routing::pack(order);
+        routingDragFrom=static_cast<int>(slot);
+        routingDragImage=panel.createComponentSnapshot(routingSlots[slot].getBounds());
+    }
+    if(routingDragFrom<0 || routingDragOrder!=simulantfx::routing::pack(order))
+    { cancelRoutingDrag(); return; }
+    routingDragPoint=event.getEventRelativeTo(&panel).getPosition();
+    updateRoutingInsertion(routingDragPoint);
+    repaint();
+}
+
+void SimulantAudioProcessorEditor::finishRoutingDrag(const juce::MouseEvent& event)
+{
+    if(!canDragRouting() || routingDragFrom<0)
+    { cancelRoutingDrag(); return; }
+    auto& panel=modulePanels[simulantfx::modules::index(simulantfx::modules::Id::routing)];
+    const auto point=event.getEventRelativeTo(&panel).getPosition();
+    updateRoutingInsertion(point);
+    const int from=routingDragFrom, insertion=routingDragInsertion;
+    const auto dragOrder=routingDragOrder;
+    cancelRoutingDrag();
+    const auto order=processor.getRoutingOrder();
+    if(insertion<0 || dragOrder!=simulantfx::routing::pack(order)) return;
+    const int to=insertion>from?insertion-1:insertion;
+    if(to<0 || to>=static_cast<int>(order.size()) || to==from) return;
+    processor.setRoutingOrder(simulantfx::routing::moved(order,static_cast<std::size_t>(from),static_cast<std::size_t>(to)));
     updateRoutingControls();
+}
+
+void SimulantAudioProcessorEditor::cancelRoutingDrag()
+{
+    if(routingDragFrom<0) return;
+    routingDragFrom=routingDragInsertion=-1;
+    routingDragImage=juce::Image();
+    routingDragMarker={};
+    repaint();
 }
 
 void SimulantAudioProcessorEditor::selectModule(std::size_t index)
@@ -5254,7 +5623,8 @@ void SimulantAudioProcessorEditor::selectModule(std::size_t index)
     selectedModule = index;
     if (index == simulantfx::modules::index(simulantfx::modules::Id::routing))
         updateRoutingControls();
-    processor.editorSelectedModule = index;
+    if (processor.editorSelectedModule.exchange(index) != index)
+        processor.updateHostDisplay(juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
     updateModuleVisibility();
     const auto& module = simulantfx::modules::info[index];
     information.setText(parameterHelp(module.name, module.description),
@@ -5266,6 +5636,7 @@ void SimulantAudioProcessorEditor::selectModule(std::size_t index)
 
 void SimulantAudioProcessorEditor::updateModuleVisibility()
 {
+    if(!canDragRouting()) cancelRoutingDrag();
     processor.requestMediaDisplay(-1);
     mediaCaptureSlot = -1;
     mediaDisplay = {};
@@ -5530,6 +5901,11 @@ void SimulantAudioProcessorEditor::updateAnimatedParameterDisplays()
     updateContextualTimingControls();
     const bool animate = sequencerPanel != nullptr
                       && sequencerPanel->getAnimate();
+    if (transportPanel != nullptr)
+        transportPanel->updateAnimatedDisplays([this,animate](const juce::String& id) -> std::optional<float>
+        {
+            return animate && id.isNotEmpty() ? processor.getSequencerAnimatedNormalised(id) : std::nullopt;
+        });
     for (const auto& dial : dials)
     {
         const auto parameterId = dial->label.parameterIdProvider != nullptr
@@ -7266,8 +7642,10 @@ void SimulantAudioProcessorEditor::paintMediaHeader(juce::Graphics& g) const
             g.setColour(directionColours[i]);g.fillRect(318,y+4,6,2);
             g.setColour(templateTheme::ink(lookAndFeel, juce::Colour(0xffc7ced7)));g.drawFittedText(names[i],328,y,39,10,juce::Justification::centredLeft,1);
         }
-        const auto direction=processor.transport.getMotionDirection();
-        const float position=std::clamp(processor.transport.getVisualPosition(),0.0f,1.0f);
+        const auto travel=processor.transport.getTravelDisplay();
+        const auto direction=travel.manual ? SimulantTransport::MotionDirection::inactive
+                                           : processor.transport.getMotionDirection();
+        const float position=std::clamp(travel.position,0.0f,1.0f);
         const bool gate=processor.transport.isSequencerGateActive();
         const bool down=direction==SimulantTransport::MotionDirection::down;
         const bool up=direction==SimulantTransport::MotionDirection::up;
@@ -7278,7 +7656,7 @@ void SimulantAudioProcessorEditor::paintMediaHeader(juce::Graphics& g) const
         if(gate){g.setColour(directionColours[3]);g.fillRect(x,bottom-3.0f,w,2.0f);}
         readout("TRAVEL","",juce::String(juce::roundToInt(position*100.0f))+"%");
         g.setColour(c);g.setFont(juce::FontOptions(11.0f,juce::Font::bold));
-        g.drawFittedText(down?"STOP":up?"START":"IDLE",571,19,50,13,juce::Justification::centred,1);
+        g.drawFittedText(travel.manual?"POS":down?"STOP":up?"START":"IDLE",571,19,50,13,juce::Justification::centred,1);
     }
 }
 
@@ -7457,8 +7835,29 @@ void SimulantAudioProcessorEditor::paint(juce::Graphics& g)
     g.restoreState();
 }
 
+void SimulantAudioProcessorEditor::paintOverChildren(juce::Graphics& g)
+{
+    if(routingDragFrom<0 || !canDragRouting()) return;
+    auto& panel=modulePanels[simulantfx::modules::index(simulantfx::modules::Id::routing)];
+    if(routingDragInsertion>=0)
+    {
+        const auto marker=getLocalArea(&panel,routingDragMarker).toFloat();
+        g.setColour(templateTheme::ink(*this,knobIndicatorColour));
+        g.fillRoundedRectangle(marker,1.0f);
+    }
+    if(routingDragImage.isValid())
+    {
+        const auto ghost=getLocalArea(&panel,juce::Rectangle<int>(routingDragPoint.x-40,routingDragPoint.y+14,80,23));
+        g.setOpacity(0.84f);
+        g.drawImageWithin(routingDragImage,ghost.getX(),ghost.getY(),ghost.getWidth(),ghost.getHeight(),
+                          juce::RectanglePlacement::stretchToFit);
+        g.setOpacity(1.0f);
+    }
+}
+
 void SimulantAudioProcessorEditor::resized()
 {
+    cancelRoutingDrag();
     if (zoomReady)
         processor.setInstanceZoom(juce::roundToInt(100.0f * getWidth() / designWidth));
     const int designHeight = activeDesignHeight();
@@ -7516,10 +7915,20 @@ void SimulantAudioProcessorEditor::resized()
     // Numbered serial slots read left-to-right, top-to-bottom.
     for (std::size_t i = 0; i < routingSlots.size(); ++i)
         routingSlots[i].setBounds(10 + static_cast<int>(i % 7) * 84,
-                                 24 + static_cast<int>(i / 7) * 36, 80, 28);
-    routingEarlier.setBounds(145, 115, 98, 26);
-    routingLater.setBounds(253, 115, 98, 26);
-    routingReset.setBounds(361, 115, 98, 26);
+                                 3 + static_cast<int>(i / 7) * 26, 80, 23);
+    routingMainButton.setBounds(10,70,41,23);
+    routingSerial.setBounds(10,97,72,18);
+    routingParallelButton.setBounds(10,117,72,18);
+    routingReset.setBounds(10+6*84,29,80,23);
+    routingDiagram.setBounds(82,57,194,96);
+    // Radio bounds are set when the selected effect changes, so three,
+    // four or five options fit without either scrolling or changing the panel.
+    for(std::size_t i=0;i<routingSCSliders.size();++i)
+    {
+        const int center=389+static_cast<int>(i)*60;
+        routingSCLabels[i].setBounds(center-29,85,58,13);
+        routingSCSliders[i].setBounds(center-26,100,52,48);
+    }
     namespace tapeModel = simulantfx::tape;
     constexpr std::array<std::size_t, tapeModel::count - 2> tapeOrder {{
         tapeModel::machine, tapeModel::formula, tapeModel::recordEq, tapeModel::calibration,
@@ -7829,6 +8238,9 @@ void SimulantAudioProcessorEditor::resized()
 
 void SimulantAudioProcessorEditor::timerCallback()
 {
+    if(routingDragFrom>=0 && !canDragRouting()) cancelRoutingDrag();
+    const auto restoredModule=processor.editorSelectedModule.load();
+    if (restoredModule!=selectedModule) selectModule(restoredModule);
     processor.serviceComponentTheme();
     if (observedThemeRevision != processor.componentThemeRevision())
     {

@@ -25,9 +25,14 @@ constexpr float smoothingSeconds = 0.020f;
 }
 
 SimulantAudioProcessor::SimulantAudioProcessor()
-    : AudioProcessor(BusesProperties()
-          .withInput("Input", juce::AudioChannelSet::stereo(), true)
-          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+    : AudioProcessor([]{
+          auto buses = BusesProperties().withInput("Input", juce::AudioChannelSet::stereo(), true)
+              .withInput("Sidechain", juce::AudioChannelSet::stereo(), false)
+              .withOutput("Output", juce::AudioChannelSet::stereo(), true);
+          for (std::size_t i=0;i<simulantfx::routing::count;++i)
+              buses = buses.withOutput(simulantfx::modules::info[i].name, juce::AudioChannelSet::stereo(), false);
+          return buses;
+      }()),
       parameters(*this, nullptr, "SimulantParameters", createParameterLayout()),
       transport(*this, parameters)
 {
@@ -103,6 +108,8 @@ void SimulantAudioProcessor::stripInstanceProperties(juce::ValueTree& state)
 {
     // Presets never carry instance-only UI state, even if externally edited.
     state.removeProperty("instanceZoom", nullptr);
+    state.removeProperty("editorSelectedModule", nullptr);
+    state.removeProperty("transportEditorPage", nullptr);
     state.removeProperty("hideBar", nullptr); // Ignore obsolete v1.34.1 host metadata.
 }
 
@@ -224,8 +231,18 @@ void SimulantAudioProcessor::dispatchMidiValue(const juce::String& id, int value
     }
     if (auto* p = parameters.getParameter(id))
     {
-        const auto snapped = p->convertTo0to1(p->convertFrom0to1(static_cast<float>(value) / 127.0f));
+        const auto normalised = static_cast<float>(value) / 127.0f;
+        // Match the chronological SLICE knob rather than its legacy stored indices.
+        const auto snapped = id == "transport_slice"
+            ? p->convertTo0to1(static_cast<float>(simulantfx::transportTiming::indexAtRank(
+                simulantfx::stopPerformance::sliceOrder,
+                juce::roundToInt(normalised * static_cast<float>(simulantfx::stopPerformance::sliceOrder.size()-1)))))
+            : p->convertTo0to1(p->convertFrom0to1(normalised));
+        const bool releasingSpeedLock = id == "transport_manualLock" && p->getValue() >= .5f && snapped < .5f;
         if (p->getValue() != snapped) p->setValueNotifyingHost(snapped);
+        if (releasingSpeedLock)
+            if (auto* speed = parameters.getParameter("transport_manualSpeed"))
+                speed->setValueNotifyingHost(1.0f);
     }
 }
 
@@ -546,6 +563,9 @@ juce::Result SimulantAudioProcessor::completeCompatibleState(juce::ValueTree& st
         [](int schema)
         {
             if (schema == stateSchemaVersion) return static_cast<int>(targets.size());
+            if (schema == 33) return legacyTargetCount + 16;
+            if (schema == 31 || schema == 32) return legacyTargetCount + 15;
+            if (schema == 30) return legacyTargetCount + 14;
             if (schema == 29) return legacyTargetCount;
             return -1;
         },
@@ -624,6 +644,16 @@ std::optional<float> SimulantAudioProcessor::getSavedParameterValue(
                                     : std::nullopt;
     }
     return std::nullopt;
+}
+
+juce::StringArray SimulantAudioProcessor::sidechainChoices(std::size_t module)
+{
+    using Id=simulantfx::modules::Id;
+    juce::StringArray choices{"Off","Duck","Gate"};
+    if(module==static_cast<std::size_t>(Id::transport)) { choices.add("Play"); choices.add("Freeze"); }
+    if(module==static_cast<std::size_t>(Id::playback)) choices.add("Retrigger");
+    if(module==static_cast<std::size_t>(Id::dynamics)) choices.add("Detector");
+    return choices;
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout
@@ -1212,6 +1242,22 @@ SimulantAudioProcessor::createParameterLayout()
             control.name, juce::NormalisableRange<float>(control.minimum, control.maximum, control.interval),
             control.initial, attributes));
     }
+    combined.add(std::make_unique<APB>(juce::ParameterID("routing_parallel",1),"Routing Parallel",false));
+    combined.add(std::make_unique<APB>(juce::ParameterID("routing_main",1),"Routing Main Output",true));
+    for(std::size_t i=0;i<simulantfx::routing::count;++i)
+    {
+        const auto name=juce::String(simulantfx::modules::info[i].name)+" Sidechain ";
+        combined.add(std::make_unique<APC>(juce::ParameterID(sidechainParameterId(i,"mode"),1),name+"Mode",sidechainChoices(i),0));
+        const auto add=[&](const char* field,const char* label,float lo,float hi,float initial,float skew=1.0f)
+        {
+            combined.add(std::make_unique<APF>(juce::ParameterID(sidechainParameterId(i,field),1),name+label,
+                 juce::NormalisableRange<float>(lo,hi,0.0f,skew),initial));
+        };
+        add("threshold","Threshold",-60.0f,0.0f,-18.0f);
+        add("amount","Amount",0.0f,100.0f,100.0f);
+        add("attack","Attack",0.1f,500.0f,1.0f,0.3f);
+        add("release","Release",1.0f,2000.0f,70.0f,0.3f);
+    }
     return combined;
 }
 
@@ -1250,6 +1296,11 @@ void SimulantAudioProcessor::bindParameterPointers()
         raw.echoControls[i] = bind(simulantfx::echo::parameters[i].id);
     for (std::size_t i = 0; i < raw.creativeControls.size(); ++i)
         raw.creativeControls[i] = bind(simulantfx::creative::parameters[i].id);
+    routingParallel=bind("routing_parallel");
+    routingMain=bind("routing_main");
+    for(std::size_t i=0;i<sidechainParameters.size();++i)
+        sidechainParameters[i]={bind(sidechainParameterId(i,"mode")),bind(sidechainParameterId(i,"threshold")),
+            bind(sidechainParameterId(i,"amount")),bind(sidechainParameterId(i,"attack")),bind(sidechainParameterId(i,"release"))};
     raw.mix = bind(ParameterIds::mix);
     raw.output = bind(ParameterIds::output);
     raw.bypass = bind(ParameterIds::bypass);
@@ -1295,8 +1346,31 @@ void SimulantAudioProcessor::bindParameterPointers()
     for (int step = 0; step < simulantfx::sequencer::stepCount; ++step)
         raw.sequencerGateSteps[static_cast<size_t>(step)] = bind(simulantfx::sequencer::gateStepParameterId(step));
     for (size_t target = 0; target < simulantfx::sequencer::targets.size(); ++target)
-        sequencerTargetParameters[target] = parameters.getParameter(
-            simulantfx::sequencer::targets[target].parameterId);
+    {
+        const auto& info = simulantfx::sequencer::targets[target];
+        auto* parameter = parameters.getParameter(info.parameterId);
+        sequencerTargetParameters[target] = parameter;
+        using Response = simulantfx::sequencer::TargetResponse;
+        const bool mirrored = info.response == Response::mirrored ||
+            (info.response == Response::automatic &&
+                (dynamic_cast<juce::AudioParameterBool*>(parameter) != nullptr ||
+                 dynamic_cast<juce::AudioParameterChoice*>(parameter) != nullptr));
+        // Cache the legal number of states once, outside the audio callback.
+        // Explicit float-backed radio selectors have a linear integer range.
+        if (mirrored && parameter != nullptr)
+        {
+            if (dynamic_cast<juce::AudioParameterBool*>(parameter) != nullptr)
+                sequencerSelectorChoiceCounts[target] = 2;
+            else if (dynamic_cast<juce::AudioParameterChoice*>(parameter) != nullptr)
+                sequencerSelectorChoiceCounts[target] = parameter->getNumSteps();
+            else
+            {
+                const auto& range = parameter->getNormalisableRange();
+                sequencerSelectorChoiceCounts[target] = range.interval > 0.0f
+                    ? juce::jmax(1, juce::roundToInt((range.end-range.start)/range.interval)+1) : 0;
+            }
+        }
+    }
 }
 
 float SimulantAudioProcessor::load(const std::atomic<float>* value) noexcept
@@ -1400,6 +1474,9 @@ bool SimulantAudioProcessor::commitSequencerTargetDrop(int choice, int bank, dca
         }
         else
         {
+            // A newly assigned target starts at full depth; only a Move
+            // carries the previous target's customised depth and phase.
+            setSequencerTargetValue(targetDepthParameterId(slot, bank), 1.0f);
             setSequencerTargetValue(targetPhaseParameterId(slot, bank), 0.0f);
             setSequencerTargetValue(targetEnabledParameterId(slot, bank), 1.0f);
         }
@@ -1455,10 +1532,25 @@ float SimulantAudioProcessor::applySequencerFrames(int targetChoice, float baseV
     for (const auto& frame : frames) assigned = assigned || frame[static_cast<size_t>(targetChoice)].assigned;
     auto& animated = sequencerAnimatedNormalised[static_cast<size_t>(targetChoice - 1)];
     if (!assigned) { animated.store(-1.0f, std::memory_order_relaxed); return baseValue; }
+    // SLICE is a continuous modulation target in duration order, not in
+    // append-only choice-index order. Convert the result back to its stable ID.
+    if (targetChoice == simulantfx::sequencer::transportTargetChoice(11))
+    {
+        namespace tt = simulantfx::transportTiming;
+        constexpr const auto& order = simulantfx::stopPerformance::sliceOrder;
+        constexpr auto last = static_cast<float>(order.size()-1);
+        const float base = static_cast<float>(tt::rankOfIndex(order,juce::roundToInt(baseValue)))/last;
+        const float value = simulantfx::sequencer::combineModulation(base,frames,targetChoice,0);
+        const float actual = static_cast<float>(tt::indexAtRank(order,juce::roundToInt(value*last)));
+        animated.store(parameter->convertTo0to1(actual),std::memory_order_relaxed);
+        return actual;
+    }
     const float base = juce::jlimit(0.0f, 1.0f, parameter->convertTo0to1(baseValue));
-    const float value = simulantfx::sequencer::combineModulation(base, frames, targetChoice);
-    animated.store(value, std::memory_order_relaxed);
-    return parameter->convertFrom0to1(value);
+    const int selectorChoiceCount = sequencerSelectorChoiceCounts[static_cast<size_t>(targetChoice - 1)];
+    const float value = simulantfx::sequencer::combineModulation(base, frames, targetChoice, selectorChoiceCount);
+    const float actual = parameter->convertFrom0to1(value);
+    animated.store(selectorChoiceCount > 0 ? parameter->convertTo0to1(actual) : value, std::memory_order_relaxed);
+    return actual;
 }
 std::optional<float> SimulantAudioProcessor::getSequencerAnimatedNormalised(const juce::String& parameterId) const noexcept
 {
@@ -1475,27 +1567,38 @@ bool SimulantAudioProcessor::isBusesLayoutSupported(
 {
     const auto input = layouts.getMainInputChannelSet();
     const auto output = layouts.getMainOutputChannelSet();
-    return input == output
-        && (output == juce::AudioChannelSet::mono()
-            || output == juce::AudioChannelSet::stereo());
+    if(input!=output || (output!=juce::AudioChannelSet::mono() && output!=juce::AudioChannelSet::stereo())) return false;
+    if(layouts.inputBuses.size()!=2 || layouts.outputBuses.size()!=static_cast<int>(simulantfx::routing::count)+1) return false;
+    const auto sc=layouts.inputBuses[1];
+    if(!sc.isDisabled() && sc!=juce::AudioChannelSet::mono() && sc!=juce::AudioChannelSet::stereo()) return false;
+    for(int i=1;i<layouts.outputBuses.size();++i)
+        if(!layouts.outputBuses[i].isDisabled() && layouts.outputBuses[i]!=juce::AudioChannelSet::stereo()) return false;
+    return true;
 }
 
 void SimulantAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     displayBpm.store(120.0f, std::memory_order_relaxed);
     playbackActions.store(0, std::memory_order_relaxed);
-    transport.prepareToPlay(sampleRate, getTotalNumInputChannels());
+    transport.prepareToPlay(sampleRate, getMainBusNumInputChannels());
     transportScratch.setSize(channelCount, juce::jmax(1, samplesPerBlock));
     routingScratch.setSize(channelCount, transportScratch.getNumSamples());
+    sidechainScratch.setSize(2,transportScratch.getNumSamples());
+    parallelScratch.setSize(2,transportScratch.getNumSamples());
+    moduleFadeScratch.resize(static_cast<std::size_t>(transportScratch.getNumSamples()));
+    parallelWeightScratch.resize(moduleFadeScratch.size());
+    sidechainEnvelopeScratch.resize(moduleFadeScratch.size());
+    for(auto& detector:sidechainDetectors) detector.reset();
     transportGateScratch.resize(static_cast<size_t>(transportScratch.getNumSamples()));
     currentSampleRate = juce::jmax(1.0, sampleRate);
     routingTransition.reset(requestedRouting.load(std::memory_order_relaxed),
-                            juce::jmax(1, juce::roundToInt(currentSampleRate * smoothingSeconds)));
+                            juce::jmax(1, juce::roundToInt(currentSampleRate * smoothingSeconds)), isRoutingParallel());
     const auto resetSmoother = [this](LinearSmoother& smoother, float value)
     {
         smoother.reset(currentSampleRate, smoothingSeconds);
         smoother.setCurrentAndTargetValue(value);
     };
+    resetSmoother(routingMainFade,load(routingMain)>=.5f?1.0f:0.0f);
     tape.prepare(currentSampleRate);
     tapeAwake = false;
     resetSmoother(tapeFade, isModuleEnabled(simulantfx::modules::Id::tape) ? 1.0f : 0.0f);
@@ -1581,6 +1684,8 @@ void SimulantAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buff
     sequencerDisplaySteps.store(0, std::memory_order_relaxed);
     for (auto& value : sequencerAnimatedNormalised) value.store(-1.0f, std::memory_order_relaxed);
     juce::AudioProcessor::processBlockBypassed(buffer, midi);
+    for(int bus=1;bus<getBusCount(false);++bus)
+        if(getBus(false,bus)->isEnabled()) getBusBuffer(buffer,false,bus).clear();
 }
 
 void SimulantAudioProcessor::processBlock(
@@ -1589,10 +1694,36 @@ void SimulantAudioProcessor::processBlock(
     captureMidiCC(midi);
     juce::ScopedNoDenormals noDenormals;
     const int sampleCount = buffer.getNumSamples();
-    const int hostChannels = buffer.getNumChannels();
-    const int activeChannels = juce::jmin(channelCount, hostChannels);
-    for (int channel = activeChannels; channel < hostChannels; ++channel)
-        buffer.clear(channel, 0, sampleCount);
+    auto mainBus=getBusBuffer(buffer,false,0);
+    const int activeChannels=juce::jmin(channelCount,mainBus.getNumChannels());
+    auto sideBus=getBusBuffer(buffer,true,1);
+    const bool hasSC=sideBus.getNumChannels()>0;
+    sidechainAvailable.store(hasSC,std::memory_order_relaxed);
+    namespace sc=simulantfx::sidechain;
+    std::array<sc::Settings,simulantfx::routing::count> scSettings{};
+    std::array<std::array<float*,2>,simulantfx::routing::count> aux{};
+    bool anyAux=false, anySC=false;
+    for(std::size_t j=0;j<aux.size();++j)
+    {
+        if(getBus(false,static_cast<int>(j)+1)->isEnabled())
+        {
+            auto bus=getBusBuffer(buffer,false,static_cast<int>(j)+1);
+            if(bus.getNumChannels()==2) { aux[j]={bus.getWritePointer(0),bus.getWritePointer(1)}; anyAux=true; }
+        }
+        const auto& p=sidechainParameters[j];
+        auto& cfg=scSettings[j];
+        cfg.mode=hasSC?juce::roundToInt(load(p.mode)):0;
+        if(cfg.mode!=0)
+        {
+            anySC=true;
+            cfg.threshold=juce::Decibels::decibelsToGain(load(p.threshold));
+            cfg.amount=load(p.amount)*.01f;
+            cfg.attackPole=sc::coefficient(currentSampleRate,load(p.attack));
+            cfg.releasePole=sc::coefficient(currentSampleRate,load(p.release));
+        }
+        else sidechainDetectors[j].reset();
+    }
+    routingMainFade.setTargetValue(load(routingMain)>=.5f?1.0f:0.0f);
     if (sampleCount <= 0 || activeChannels <= 0)
         return;
 
@@ -2125,8 +2256,8 @@ void SimulantAudioProcessor::processBlock(
         displayBpm.store(static_cast<float>(effectBpm), std::memory_order_relaxed);
     const int scratchSize = routingScratch.getNumSamples();
     if (scratchSize <= 0) return; // prepareToPlay owns all scratch allocation.
-    auto* left = buffer.getWritePointer(0);
-    auto* right = activeChannels > 1 ? buffer.getWritePointer(1) : nullptr;
+    auto* left = mainBus.getWritePointer(0);
+    auto* right = activeChannels > 1 ? mainBus.getWritePointer(1) : nullptr;
     auto* wetLeft = routingScratch.getWritePointer(0);
     auto* wetRight = activeChannels > 1 ? routingScratch.getWritePointer(1) : nullptr;
     using Id = simulantfx::modules::Id;
@@ -2135,7 +2266,19 @@ void SimulantAudioProcessor::processBlock(
     {
         const int count = routingTransition.beginChunk(
             requestedRouting.load(std::memory_order_relaxed),
-            juce::jmin(scratchSize, sampleCount - offset));
+            juce::jmin(scratchSize, sampleCount - offset),isRoutingParallel());
+        const bool parallel=routingTransition.isParallel();
+        const bool track=parallel||anyAux;
+        if(anySC)
+        {
+            for(int ch=0;ch<2;++ch)
+                sidechainScratch.copyFrom(ch,0,sideBus,juce::jmin(ch,sideBus.getNumChannels()-1),offset,count);
+        }
+        if(parallel)
+        {
+            parallelScratch.clear(0,count);
+            std::fill_n(parallelWeightScratch.begin(),count,0.0f);
+        }
         for (int i = 0; i < count; ++i)
         {
             float gateTarget = 1.0f;
@@ -2171,6 +2314,10 @@ void SimulantAudioProcessor::processBlock(
                 wetRight[i] = right[offset + i] * inputGate;
             }
         }
+        int currentSCMode=0;
+        const float* scL=sidechainScratch.getReadPointer(0);
+        const float* scR=sidechainScratch.getReadPointer(1);
+        const auto effectAt=[&](int i){return currentSCMode==0?1.0f:sidechainEnvelopeScratch[static_cast<std::size_t>(i)].effect;};
         const auto runEngine = [&](auto& engine, auto& smoother, bool& awake, bool enabled, int mediaSlot = -1)
         {
             if (!awake) return;
@@ -2178,8 +2325,10 @@ void SimulantAudioProcessor::processBlock(
                 ? &mediaHistories[static_cast<std::size_t>(mediaSlot)] : nullptr;
             for (int i = 0; i < count; ++i)
             {
-                const float fade = smoother.getNextValue();
-                if (fade > 0.0f)
+                const float power = smoother.getNextValue();
+                if(track) moduleFadeScratch[static_cast<std::size_t>(i)]=power;
+                const float fade=power*effectAt(i);
+                if (power > 0.0f)
                 {
                     float l = wetLeft[i], r = wetRight != nullptr ? wetRight[i] : l;
                     if constexpr (std::is_same_v<std::decay_t<decltype(engine)>, simulantfx::dynamics::Engine>)
@@ -2188,7 +2337,7 @@ void SimulantAudioProcessor::processBlock(
                         {
                             const float inputL=l, inputR=r;
                             simulantfx::dynamics::MeterSample meter;
-                            engine.process(l, r, wetRight != nullptr, &meter);
+                            engine.process(l, r, wetRight != nullptr, &meter,currentSCMode==sc::action, currentSCMode==sc::action?scL[i]:0.0f,currentSCMode==sc::action?scR[i]:0.0f);
                             wetLeft[i] = blend(wetLeft[i], sanitiseSample(l, 64.0f), fade);
                             if (wetRight != nullptr) wetRight[i] = blend(wetRight[i], sanitiseSample(r, 64.0f), fade);
                             dynamicsHistory.record(inputL, inputR, wetLeft[i], wetRight != nullptr ? wetRight[i] : wetLeft[i], meter);
@@ -2218,7 +2367,11 @@ void SimulantAudioProcessor::processBlock(
                         mediaHistory->record(inputL,inputR,wetLeft[i],outputR,detail);
                         continue;
                     }
-                    engine.process(l, r, wetRight != nullptr);
+                    if constexpr(std::is_same_v<std::decay_t<decltype(engine)>,simulantfx::dynamics::Engine>)
+                        engine.process(l,r,wetRight!=nullptr,nullptr,currentSCMode==sc::action,currentSCMode==sc::action?scL[i]:0.0f,currentSCMode==sc::action?scR[i]:0.0f);
+                    else if constexpr(std::is_same_v<std::decay_t<decltype(engine)>,simulantfx::creative::Engine>)
+                        engine.process(l,r,wetRight!=nullptr,currentSCMode==sc::action&&sidechainEnvelopeScratch[static_cast<std::size_t>(i)].rising);
+                    else engine.process(l, r, wetRight != nullptr);
                     wetLeft[i] = blend(wetLeft[i], sanitiseSample(l, 64.0f), fade);
                     if (wetRight != nullptr) wetRight[i] = blend(wetRight[i], sanitiseSample(r, 64.0f), fade);
                 }
@@ -2231,6 +2384,21 @@ void SimulantAudioProcessor::processBlock(
         };
         for (const auto id : routingTransition.currentOrder())
         {
+            const auto module=static_cast<std::size_t>(id);
+            const auto& cfg=scSettings[module];
+            currentSCMode=cfg.mode;
+            if(track) std::fill_n(moduleFadeScratch.begin(),count,0.0f);
+            if(currentSCMode!=0)
+                for(int i=0;i<count;++i)
+                    sidechainEnvelopeScratch[static_cast<std::size_t>(i)]=sidechainDetectors[module].advance(
+                        juce::jmax(std::abs(sanitiseSample(scL[i],64.0f)),std::abs(sanitiseSample(scR[i],64.0f))),cfg);
+            if(parallel)
+                for(int i=0;i<count;++i)
+                {
+                    const auto g=transportGateScratch[static_cast<std::size_t>(i)][0];
+                    wetLeft[i]=left[offset+i]*g;
+                    if(wetRight) wetRight[i]=right[offset+i]*g;
+                }
             switch (id)
             {
                 case Id::transport:
@@ -2242,12 +2410,14 @@ void SimulantAudioProcessor::processBlock(
                         for (int ch = 0; ch < activeChannels; ++ch)
                             transportScratch.copyFrom(ch, 0, routingScratch, ch, 0, count);
                         juce::AudioBuffer<float> view(transportScratch.getArrayOfWritePointers(), activeChannels, count);
-                        transport.processBlock(view, offset);
+                        transport.processBlock(view, offset, currentSCMode>=sc::action?sidechainEnvelopeScratch.data():nullptr,currentSCMode==sc::freeze);
                         const auto* l = transportScratch.getReadPointer(0);
                         const auto* r = activeChannels > 1 ? transportScratch.getReadPointer(1) : nullptr;
                         for (int i = 0; i < count; ++i)
                         {
-                            const float fade = transportFade.getNextValue();
+                            const float power=transportFade.getNextValue();
+                            if(track) moduleFadeScratch[static_cast<std::size_t>(i)]=power;
+                            const float fade=power*effectAt(i);
                             wetLeft[i] = blend(wetLeft[i], sanitiseSample(l[i], 64.0f), fade);
                             if (wetRight != nullptr) wetRight[i] = blend(wetRight[i], sanitiseSample(r[i], 64.0f), fade);
                         }
@@ -2273,6 +2443,25 @@ void SimulantAudioProcessor::processBlock(
                 case Id::echo: runEngine(echo, echoFade, echoAwake, echoEnabled); break;
                 default: break;
             }
+            if(track)
+            {
+                auto* sumL=parallelScratch.getWritePointer(0);
+                auto* sumR=parallelScratch.getWritePointer(1);
+                auto out=aux[module];
+                for(int i=0;i<count;++i)
+                {
+                    const auto g=transportGateScratch[static_cast<std::size_t>(i)];
+                    const float power=moduleFadeScratch[static_cast<std::size_t>(i)];
+                    const float l=wetLeft[i],rr=wetRight?wetRight[i]:l;
+                    if(parallel)
+                    {
+                        sumL[i]+=l-left[offset+i]*g[0];
+                        sumR[i]+=rr-(right?right[offset+i]:left[offset+i])*g[0];
+                        parallelWeightScratch[static_cast<std::size_t>(i)]+=power;
+                    }
+                    if(out[0]) {out[0][offset+i]=l*power*g[1]*g[2];out[1][offset+i]=rr*power*g[1]*g[2];}
+                }
+            }
         }
         for (int i = 0; i < count; ++i)
         {
@@ -2285,6 +2474,12 @@ void SimulantAudioProcessor::processBlock(
             const float routeGain = routingTransition.nextGain();
             float wetL = wetLeft[i];
             float wetR = wetRight != nullptr ? wetRight[i] : wetL;
+            if(parallel)
+            {
+                const float weight=parallelWeightScratch[static_cast<std::size_t>(i)];
+                wetL=sc::parallelSample(inputL,parallelScratch.getSample(0,i),weight);
+                wetR=sc::parallelSample(inputR,parallelScratch.getSample(1,i),weight);
+            }
             if (routeGain < 1.0f)
             {
                 wetL = blend(inputL, wetL, routeGain);
@@ -2299,9 +2494,13 @@ void SimulantAudioProcessor::processBlock(
             processedL *= gateGains[2];
             processedR *= gateGains[2];
             const float bypass = bypassValue.getNextValue();
-            left[sample] = sanitiseSample(blend(processedL, dryL, bypass), 64.0f);
+            if(anyAux)
+                for(const auto& out:aux) if(out[0])
+                    for(auto* ch:out) ch[sample]=sanitiseSample(ch[sample]*routeGain*(1.0f-bypass),64.0f);
+            const float mainGain=routingMainFade.getNextValue();
+            left[sample] = sanitiseSample(blend(processedL, dryL, bypass)*mainGain, 64.0f);
             if (right != nullptr)
-                right[sample] = sanitiseSample(blend(processedR, dryR, bypass), 64.0f);
+                right[sample] = sanitiseSample(blend(processedR, dryR, bypass)*mainGain, 64.0f);
         }
         offset += count;
     }
@@ -2343,6 +2542,8 @@ void SimulantAudioProcessor::getStateInformation(juce::MemoryBlock& destination)
     transport.normaliseManualGateForSave(state);
     state.setProperty("schemaVersion", stateSchemaVersion, nullptr);
     state.setProperty("instanceZoom", getInstanceZoom(), nullptr);
+    state.setProperty("editorSelectedModule", static_cast<int>(editorSelectedModule.load()), nullptr);
+    state.setProperty("transportEditorPage", transport.getEditorPageState(), nullptr);
     writeMidiMappingsToState(state);
     if (const auto xml = state.createXml())
         copyXmlToBinary(*xml, destination);
@@ -2354,12 +2555,16 @@ void SimulantAudioProcessor::setStateInformation(const void* data, int size)
     if (xml == nullptr || ! xml->hasTagName("SimulantParameters"))
         return;
     auto state = juce::ValueTree::fromXml(*xml);
+    const auto selected = static_cast<int>(state.getProperty("editorSelectedModule", 0));
+    const auto page = static_cast<int>(state.getProperty("transportEditorPage", 0));
     if (completeCompatibleState(state, true).failed())
         return;
     if (!validateSequencerTargetState(state)) return;
     const juce::ScopedLock lock(midiStateLock);
     restoreMidiMappingsFromState(state);
     setInstanceZoom(static_cast<int>(state.getProperty("instanceZoom", getInstanceZoom())));
+    editorSelectedModule.store(static_cast<std::size_t>(juce::jlimit(0, static_cast<int>(simulantfx::modules::count)-1, selected)));
+    transport.setEditorPageState(juce::jlimit(0,7,page));
     stripInstanceProperties(state);
     setSavedParameterState(state);
     parameters.replaceState(state);

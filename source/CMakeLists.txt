@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Simulant VERSION 1.34.2 LANGUAGES C CXX)
+project(Simulant VERSION 1.36.6 LANGUAGES C CXX)
 
 set(JUCE_DIR "${CMAKE_CURRENT_LIST_DIR}/../../_Tools/JUCE/_9.0.4")
 if(NOT EXISTS "${JUCE_DIR}/CMakeLists.txt")
@@ -36,9 +36,9 @@ juce_add_binary_data(SimulantResources SOURCES ${ARTWORK_SOURCES})
 
 juce_generate_juce_header(Simulant)
 target_sources(Simulant PRIVATE
-    PluginProcessor.cpp PluginProcessor.h SimulantModules.h SimulantRouting.h SimulantFoundation.h SimulantTape.h SimulantVinyl.h SimulantVhs.h SimulantMediaCommon.h SimulantMediaDisplay.h SimulantMotion.h SimulantWear.h SimulantNoise.h SimulantDigital.h SimulantTone.h SimulantDynamics.h SimulantCreative.h SimulantDelayLine.h SimulantSpace.h SimulantEcho.h
+    PluginProcessor.cpp PluginProcessor.h SimulantModules.h SimulantRouting.h SimulantSidechain.h SimulantFoundation.h SimulantTape.h SimulantVinyl.h SimulantVhs.h SimulantMediaCommon.h SimulantMediaDisplay.h SimulantMotion.h SimulantWear.h SimulantNoise.h SimulantDigital.h SimulantTone.h SimulantDynamics.h SimulantCreative.h SimulantDelayLine.h SimulantSpace.h SimulantEcho.h
     PluginEditor.cpp PluginEditor.h MidiLearnIcon.h InterfaceStateLogic.h ComponentThemeEditor.h ThemePalette.h ThemeBackdrop.h SharedThemeStore.h PresetStateCompatibility.h SequencerTargetOwnership.h
-    SimulantSequencer.h SimulantTransport.h SimulantTransportGate.h SimulantTransportCurves.h SimulantTransport.cpp
+    SimulantSequencer.h SimulantStopPerformance.h SimulantTransport.h SimulantTransportGate.h SimulantTransportCurves.h SimulantTransportTiming.h SimulantTransport.cpp
     SimulantTransportPanel.h SimulantTransportPanel.cpp)
 target_compile_features(Simulant PRIVATE cxx_std_17)
 target_compile_definitions(Simulant PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)

@@ -1,3 +1,152 @@
+## v1.36.6 — Routing connector alignment and tooltips (2026-12-29)
+
+- Move the Serial MAIN return to the right of FX3. Centre the Parallel return rails in the 14 px gaps, using equal 7 px clearance beyond OUT 3.
+- Match the Parallel MAIN MIX and INPUT widths and centre lines. Use SERIAL and PARALLEL as the contextual help titles without repeated mode names or the Simulant prefix.
+- Preserve all controls, hover previews, DSP, routing and stored parameters.
+
+## v1.36.5 — Routing diagram alignment and Sidechain order (2026-12-29)
+
+- Shift both routing diagrams 12 px left, retaining the Sidechain positions. Align the Parallel INPUT box and connector with FX2, and separate the MAIN return rail to the right of OUT 3.
+- Place OFF first in every Sidechain radio group; alphabetise the remaining choices without changing any persisted IDs. No DSP or audio routing changes.
+
+## v1.36.4 — Routing signal-flow diagrams (2026-12-29)
+
+- Add compact labelled serial/parallel signal-flow examples beside the routing radios with amber effect blocks, blue output blocks and grey input/main and connecting lines. Match the illustrated reference colours, with semantic custom-theme overrides.
+- Hover either radio to preview its diagram without changing routing, then restore the actual selected mode on exit. Retain the selected diagram when clicked.
+- Move the Sidechain controls right to accommodate the diagram without changing the panel size. Preserve full DSP, bus and parameter behaviour.
+
+## v1.36.3 — Routing drag insertion and radio selectors (2026-12-29)
+
+- Replace EARLIER/LATER with drag-to-insert ordering, using the suite's threshold, floating effect preview and a vertical insertion line between slots. Shift intervening effects while retaining their order, and cancel invalid drops.
+- Move RESET ORDER into the 14th grid slot; make MAIN half width and position the compact SERIAL/PARALLEL radio selectors beneath it.
+- Preserve audio routing, per-effect sidechain settings, output identities, preset state and the existing click-safe serial order transition. Document cumulative serial taps and independent parallel branches.
+
+## v1.36.2 — Routing panel styling (2026-12-29)
+
+- Match the compact sequencer knob dimensions, transparent value boxes, short value formatting and theme colours. Retain full continuous parameter precision and standard knob reset/Shift gestures.
+- Stack SERIAL, PARALLEL and MAIN vertically at the lower left, with compact TapeStop-style alphabetical Sidechain radio options beside them. Preserve the actual choice IDs, including effect-specific Detector, Play, Freeze and Retrigger options.
+- Replace the misleading persistent sidechain input status with contextual help distinguishing the selected mode from host input availability. No DSP, bus or preset format changes.
+
+## v1.36.1 — Windows routing build fix (2026-12-29)
+
+- Fix MSVC C2589 errors in the sidechain buffer copy and detector peak calculation by using JUCE minimum/maximum helpers. Protect the routing and sidechain headers against Windows min/max macros. No DSP or routing behaviour changes.
+
+## v1.36.0 — Multi-output and sidechain routing (2026-12-29)
+
+- Add serial and gain-normalised parallel processing, retaining the existing reorderable serial chain and click-safe mode transition.
+- Add a shared optional external sidechain input and thirteen optional named stereo effect tap outputs.
+- Add per-effect Off, Duck and Gate sidechain modes with independent threshold, amount, attack and release; Dynamics external detector, TapeStop Play/Freeze and Playback Retrigger.
+- Add MAIN output control and reorganise ROUTING without increasing the plugin dimensions. Preserve serial, main on and sidechain off as defaults.
+
+## v1.35.18 — TapeStopper timing readout colours (2026-12-29)
+
+- Match STOP and START timing labels and values below the slider bar to their theme-coloured red and green markers. Keep the separator neutral and the whole line centred. No timing, parameter or DSP changes.
+
+## v1.35.17 — TapeStopper timing and sync divisions (2026-12-29)
+
+- Swap ENV and CHAR, align SEQ/ENV and CHAR/PRFM row edges with START/STOP. Replace SLICE S/LED with the standard compact circular M/T-style S button.
+- Map free timing bar travel logarithmically across 8–0.050 seconds; keep the original stored-value-to-seconds mapping and blue travel marker.
+- Add 1/32T, 1/64T, 1/128 and dotted 1/1D–1/128D durations to SLICE; add dotted 1/1D–1/64D to synced STOP/START timing. Append stable stored choice indices and sort GUI travel by duration; SLICE MIDI and sequencing follow the same ordered duration range. Preserve existing defaults, history capacity and parameter/target IDs. Normalised host automation and existing Slice modulation patterns may need adjustment.
+
+## v1.35.16 — Grouped TapeStopper controls (2026-12-29)
+
+- Replace CH1/CH2 with CHAR (DRIVE, WOW, FLUTTER, FLUX) and ENV (SHAPE, SPD AMT, FLTR AMT, VOL AMT); show all envelope amounts independently of graph tab. PRFM now groups POS, MUTE AT, BLEND and SLICE, retaining Lock and Freeze.
+- Move the alphabetical MODE radio controls to settings alongside the existing buttons. Keep the four-column grid, panel dimensions, 4 px selector spacing, graph, timing strip and independent Play sequencer. Preserve editor-page recall, existing parameter bindings, target IDs, DSP and state schema.
+
+## v1.35.15 — Manual position travel display (2026-12-29)
+
+- Rename manual SPEED to POS (POSITION in hover help), retaining the existing parameter ID, range, modulation target index and controls. The SPEED envelope is unchanged.
+- Display the smoothed manual envelope travel in the timing bar and header, with POS status. Manual travel takes display priority while non-neutral; automatic travel becomes visible again at neutral. PLAY and POS remain independent; no DSP or preset-state changes.
+
+## v1.35.14 — Envelope wheel curvature and direction labels (2026-12-29)
+
+- Replace Shift-drag segment curvature with mouse-wheel adjustment across SPEED, FILTER and VOLUME. Select the hovered curve/point, with Shift-scroll targeting START and STOP preferred on ties. Hold a zero detent through a continuous scroll gesture; pause or reverse to leave neutral. Retain Shift-double-click bend reset and knob-style point resets.
+- Stack L: STOP and R: START at the top right of every envelope. Document SLICE operation across modes. No DSP, parameter or preset changes.
+
+## v1.35.13 — Envelope point reset gestures (2026-12-29)
+
+- Middle-click a visible SPEED, FILTER or VOLUME envelope point to restore its INIT coordinates; double-click with its direction's mouse button to recall its saved preset coordinates, using the same saved snapshot and INIT fallback as knobs. Shift-middle-click selects START where handles overlap.
+- Preserve existing SHAPE, amount, segment curvature, direct transformed-coordinate editing and point add/remove gestures. Move the incoming bend reset to Shift-double-click. No DSP, schema or other layout changes.
+
+## v1.35.12 — Direct shaped-envelope editing and smoother scratching (2026-12-29)
+
+- Show only the transformed STOP and START curve/handle sets. Directly edit, add, remove and bend points at the visible positions; inverse-map SHAPE and SPD AMT to the original stored curve, retaining non-destructive control changes. At zero SPD AMT, horizontal edits remain available; vertical edits preserve stored values.
+- Restore 5 ms playback-rate smoothing. Smooth the stationary-head gain separately and let timed endpoints settle through the smoother rather than abruptly forcing a new rate. Preserve signed playback, existing rhythmic modes, latency, parameter IDs and filter/volume processing.
+
+## v1.35.11 — TapeStopper signed-speed scratch envelopes (2026-12-29)
+
+- Rename the PITCH graph to SPEED and its contextual knob to SPD AMT, while retaining parameter IDs, ranges, target positions and saved points. Label the complete signed speed scale, and preview Amount/Shape without modifying editable points.
+- Accept reverse and above-unity speeds in Loop and Modern, including bidirectional slice wrapping in Loop and recorded-history re-anchoring when necessary for Modern acceleration. Retain Classic's causal history limit and existing re-entry.
+- Keep rhythmic playback across unity crossings, shorten speed-only smoothing to 0.75 ms, suppress stationary-head DC, and report achieved speed for the dominant reader in the red trace during timed and manual sweeps. No added fixed latency; filter and volume envelope calculations remain unchanged.
+
+## v1.35.10 — TapeStopper tooltip cleanup (2026-12-29)
+
+- Remove redundant names from CH1/CH2, performance rotaries, headings, mode options and buttons; retain the uppercase help title and useful description. Clarify the existing pitch-envelope speed limits in the README. No DSP, state or layout changes.
+
+## v1.35.9 — TapeStopper four-way page selectors (2026-12-29)
+
+- Replace the CHAR bank toggle and PERFORM toggle with four direct, mutually exclusive view selectors: SEQ, CH1, CH2 and PRFM. All remain available in every view. Keep 4 px gaps, the independent SEQ enable LED, and existing host page-state compatibility. No DSP or sound-state changes.
+
+## v1.35.8 — TapeStopper button spacing (2026-12-29)
+
+- Standardise horizontal and vertical gaps between START, STOP, SEQ, CHAR, PERFORM, Lock and Freeze to 4 px. Maintain aligned row edges, Lock/Freeze heights, inset drag marker and round M/T controls. No DSP or preset changes.
+
+## v1.35.7 — Visible sequencer switch thresholds (2026-12-29)
+
+- Evaluate the shaped sequence magnitude against the discrete switch/radio boundaries before applying individual target Depth. Two-state targets follow the visible ±50% crossing at target Depth of 50% or above; lower target Depth retains the saved state. Multi-option targets blend toward the selected legal option. Continuous modulation is unchanged.
+- Reset individual Depth to 100% for newly assigned targets; moves preserve existing Depth/Phase/enabled state. No schema or catalogue changes.
+- Render both 14×14 M/T controls as circular standard buttons (no LED glow), retaining placement and click behaviour.
+
+## v1.35.6 — Mirrored switch sequencing and compact TapeStopper layout (2026-12-29)
+
+- Mirror all six radio selector groups, both synced timing switches and Freeze across Bipolar and Unipolar −/+. At full target depth, ±50% or more activates a switch; radio choices span the full range regardless of stored position. Intermediate depth blends from saved setting; disable/unassign or depth zero restores it. Rotary modulation is unchanged.
+- Replace both M/T indicators with compact standard 14×14 buttons. Freeze is 42×26, aligned with Lock; marker and M/T are stacked left of the unchanged snowflake.
+- Reduce the right-hand timing/graph/tab width by 7 px and move Reset/Setup left by 7 px; match the left margin and preserve vertical geometry.
+- Retain all target IDs, preset schema 34, graph functionality and manual M/T gestures.
+
+## v1.35.5 — TapeStopper slice and Freeze sequencing (2026-12-29)
+
+- Extend tempo-synchronised Slice with 2, 4 and 8 BAR; retain all original indices and free-time range. Preallocate histories to support the full 8-bar range at 20 BPM, retaining the original Classic lag limit.
+- Add Slice Division, Slice Time and Freeze as sequencer targets 229–231, with bank-coloured drag headings, display-only ANIMATE and host/preset schema 34 (reads 29–33).
+- Align SEQ, CHAR 1/2 and PERFORM on one row. Widen Freeze to house the :: marker and the same circular M/T selector as PLAY, independently of the snowflake trigger.
+- Retain existing envelope graph, curve behaviour and M/T mouse gestures.
+
+## v1.35.4 — TapeStopper mode order and build warning (2026-12-28)
+
+- Restore MODE radio selectors to alphabetical order: Classic, Loop, Modern. Preserve the existing saved mode IDs.
+- Remove the JUCE Label member-shadowing C4458 build warning in the heading-width calculation.
+
+## v1.35.3 — TapeStopper performance bank (2026-12-28)
+
+- Move PERFORM to the four CHAR control slots: MODE, SPEED, SHAPE and SLICE with the S LED alongside. Retain the complete editable envelope graph and timing strip.
+- Put the 26×26 Lock and Freeze buttons and M/T LED directly below SEQ. Hide CHAR and contextual amount controls while PERFORM is active; restore the selected CHAR bank on closing it.
+- Match the main effect heading renderer: centre each knob caption independently of its drag marker, with sufficient space for the full marker.
+- Preserve all DSP, parameters, preset schema, automation, MIDI Learn and host-state recall.
+
+## v1.35.2 — TapeStopper shape and interface refinements (2026-12-28)
+
+- Make Toggle Hold respond immediately on mouse-down, retaining Momentary operation and the existing Freeze appearance.
+- Apply theme-coloured standard button styling to the SPEED lock, reduce performance rotary diameters to match CHAR controls, and arrange modes Classic / Modern / Loop without changing saved enum values.
+- Add display-only sequencer animation to all TapeStopper target rotaries, including SPEED.
+- Add bipolar SHAPE with a centre detent and non-destructive time-curve bending for existing manual and timed envelopes. Keep the original trajectory at 0%, fixed endpoints and durations, and all user-edited points. Support MIDI Learn, automation, resets and sequencer target 228.
+- Preserve all prior target indices and load schemas 29–32 with neutral defaults for new controls. Save schema 33.
+
+## v1.35.1 — TapeStopper performance refinements (2026-12-28)
+
+- Reuse Afterglow's 26 px Freeze snowflake and M/T LED for LOOP Hold; preserve latching behaviour for v1.35.0 presets. Use the shared MIX lock icon with its own surround for SPEED.
+- Retain the timing strip and existing setup access in PERFORM. Use the shared STOP/START pitch, filter and volume curves for manual SPEED, including their enable and amount controls.
+- Replace SLICE dropdown and FREE button with a contextual rotary and S LED; add freely adjustable milliseconds alongside the existing synced divisions. Allow captured slices to resize while playing.
+- Unlocking SPEED returns it to 100%; persist effect selection, CHAR bank and TapeStopper page in host project state only.
+- Preserve existing targets and parameter IDs, add Hold mode and free slice time, save schema 32 and accept schemas 29–31.
+
+## v1.35.0 — TapeStopper performance modes (2026-12-28)
+
+- Add PERFORM page with manual SPEED, spring return and LOCK, retaining the existing PLAY controls and envelopes.
+- Add CLASSIC, LOOP and MODERN modes; tempo-grid retriggering, selectable slice lengths, free-running captured loops and unity-speed HOLD.
+- Apply rhythmic modes to manual speed and existing timed pitch transitions. Preserve original Classic processing at neutral manual speed, existing filter/volume/character controls and independent Play sequencer.
+- Add host automation and MIDI Learn for the new controls, and append manual speed as sequencer target 227. Save schema 31 while accepting schemas 29 and 30.
+- Preallocate loop history and use short transitions without added fixed latency. Standalone renderer tests cover capture, speed, retriggering, release and stress cases; Windows JUCE build and DAW audition remain to be verified.
+
 ## v1.34.2 — Global complete theme recall (2026-12-16)
 
 - Make the full active theme global across Simulant instances. Persist all component colours, THEME position, Hide Bar and the associated named file together in a separate active-theme snapshot, restoring it in preference to the explicit default.

@@ -6,6 +6,7 @@
 #include "SimulantModules.h"
 #include "SimulantMediaDisplay.h"
 #include "SimulantRouting.h"
+#include "SimulantSidechain.h"
 #include "SimulantFoundation.h"
 #include "SimulantTransport.h"
 #include "SimulantTape.h"
@@ -103,10 +104,15 @@ public:
     simulantfx::routing::Order getRoutingOrder() const noexcept
     { return simulantfx::routing::unpack(requestedRouting.load(std::memory_order_relaxed)); }
     void setRoutingOrder(const simulantfx::routing::Order&);
+    static juce::String sidechainParameterId(std::size_t module,const char* field)
+    { return "routing_sc_" + juce::String(static_cast<int>(module)) + "_" + field; }
+    static juce::StringArray sidechainChoices(std::size_t module);
+    bool isRoutingParallel() const noexcept { return routingParallel && routingParallel->load(std::memory_order_relaxed)>=.5f; }
+    bool hasSidechainInput() const noexcept { return sidechainAvailable.load(std::memory_order_relaxed); }
     juce::AudioProcessorValueTreeState parameters;
     SimulantTransport transport;
     // Editor selection belongs to this live instance, not the recreated editor.
-    std::size_t editorSelectedModule = 0;
+    std::atomic<std::size_t> editorSelectedModule{0};
     static juce::AudioProcessorValueTreeState::ParameterLayout
         createParameterLayout();
     static juce::File getDataDirectory();
@@ -175,7 +181,7 @@ private:
     void writeMidiMappingsToState(juce::ValueTree&) const;
     void restoreMidiMappingsFromState(juce::ValueTree&);
     void notifyMidiMappingChanged();
-    static constexpr int stateSchemaVersion = 30;
+    static constexpr int stateSchemaVersion = 34;
     static constexpr int channelCount = 2;
     using LinearSmoother = juce::SmoothedValue<
         float, juce::ValueSmoothingTypes::Linear>;
@@ -252,6 +258,7 @@ private:
     simulantfx::sequencer::GateRouteEnvelopes sequencerGateEnvelopes;
     std::array<juce::RangedAudioParameter*, simulantfx::sequencer::targets.size()>
         sequencerTargetParameters {};
+    std::array<int, simulantfx::sequencer::targets.size()> sequencerSelectorChoiceCounts {};
     mutable std::array<std::atomic<float>, simulantfx::sequencer::targets.size()>
         sequencerAnimatedNormalised {};
 
@@ -260,6 +267,17 @@ private:
     static_assert(std::atomic<simulantfx::routing::Packed>::is_always_lock_free,
                   "Routing requires lock-free 64-bit publication");
     simulantfx::routing::Transition routingTransition;
+    std::atomic<float>* routingParallel=nullptr;
+    std::atomic<float>* routingMain=nullptr;
+    LinearSmoother routingMainFade;
+    struct SCParameters { std::atomic<float>* mode=nullptr; std::atomic<float>* threshold=nullptr;
+        std::atomic<float>* amount=nullptr; std::atomic<float>* attack=nullptr; std::atomic<float>* release=nullptr; };
+    std::array<SCParameters,simulantfx::routing::count> sidechainParameters{};
+    std::array<simulantfx::sidechain::Detector,simulantfx::routing::count> sidechainDetectors{};
+    std::atomic<bool> sidechainAvailable{false};
+    juce::AudioBuffer<float> sidechainScratch, parallelScratch;
+    std::vector<float> moduleFadeScratch, parallelWeightScratch;
+    std::vector<simulantfx::sidechain::Sample> sidechainEnvelopeScratch;
     void writeRoutingState(juce::ValueTree&) const;
     void restoreRoutingState(const juce::ValueTree&);
     juce::AudioBuffer<float> routingScratch;

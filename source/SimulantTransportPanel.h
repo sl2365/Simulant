@@ -14,6 +14,7 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void updateAnimatedDisplays(const std::function<std::optional<float>(const juce::String&)>& animatedValue);
     void updateTargetHighlights(const std::function<std::optional<juce::Colour>(const juce::String&)>& assignedColour);
 
 private:
@@ -23,11 +24,14 @@ private:
     void updateBottomControlText();
     void updateMotionButtonColours();
     void showSetupPanel (bool shouldShow);
-    void showSequencerPanel (bool shouldShow);
+    enum class View { sequencer, character, envelope, perform };
+    void selectView (View view);
     void updatePages();
     void updateQuickControls();
-    juce::TextButton characterBankButton { "CHAR 1" };
-    bool showingMotionBank = false;
+    void updatePerformanceControls();
+    juce::TextButton characterButton { "CHAR" };
+    juce::TextButton envelopeViewButton { "ENV" };
+    bool showingEnvelope = false;
 
     SimulantTransport& processor;
     std::unique_ptr<juce::LookAndFeel_V4> smallButtonLookAndFeel;
@@ -38,8 +42,10 @@ private:
     public:
         std::function<void(bool)> reset;
         std::function<double(double)> constrain;
-        double snapValue(double attemptedValue, DragMode) override
+        bool centreDetent=false;
+        double snapValue(double attemptedValue, DragMode mode) override
         {
+            if (centreDetent && mode != notDragging && std::abs(attemptedValue)<=1.0) return 0.0;
             return constrain ? constrain(attemptedValue) : attemptedValue;
         }
         void mouseDown(const juce::MouseEvent& event) override
@@ -84,29 +90,34 @@ private:
     {
     public:
         juce::String parameterId;
-        bool headingStyle = false;
-        bool compactHeading = false;
+        bool headingStyle = false, markerOnly = false;
+        int requiredHeadingWidth() const
+        {
+            const auto headingFont=getFont();
+            const float captionWidth=juce::GlyphArrangement::getStringWidth(headingFont,getText().trim());
+            const float markerAdvance=juce::GlyphArrangement::getStringWidth(headingFont,"::");
+            const float gap=juce::GlyphArrangement::getStringWidth(headingFont," ");
+            return static_cast<int>(std::ceil(captionWidth+2.0f*(markerAdvance+gap+2.0f)));
+        }
         void paint(juce::Graphics& g) override
         {
             if (!headingStyle) { juce::Label::paint(g); return; }
             const auto headingFont = getFont();
-            const auto caption = getText();
+            const auto caption = getText().trim();
             g.setFont(headingFont);
             g.setColour(findColour(juce::Label::textColourId));
-            if (compactHeading)
-            {
-                auto text = juce::String(":: ") + caption;
-                if (juce::GlyphArrangement::getStringWidth(headingFont, text) > static_cast<float>(getWidth()))
-                    text = juce::String("::") + caption;
-                g.drawText(text, getLocalBounds(), juce::Justification::centredTop, false);
-                return;
-            }
+            // Same caption/marker placement as the main ParameterDragLabel:
+            // the caption is centred over the rotary, independently of "::".
+            if (markerOnly) { g.drawText("::", getLocalBounds(), juce::Justification::centred, false); return; }
             g.drawFittedText(caption, getLocalBounds(), getJustificationType(), 1, 0.72f);
-            const auto width = juce::GlyphArrangement::getStringWidth(headingFont, caption);
-            const auto markerWidth = juce::GlyphArrangement::getStringWidth(headingFont, "::");
-            const auto gap = juce::GlyphArrangement::getStringWidth(headingFont, " ");
-            const auto markerLeft = juce::roundToInt((getWidth() - width) * 0.5f - gap - markerWidth - 2.0f);
-            g.drawText("::", markerLeft, 0, juce::roundToInt(markerWidth + 4.0f), getHeight(), getJustificationType(), false);
+            const float captionWidth=juce::GlyphArrangement::getStringWidth(headingFont,caption);
+            const float markerAdvance=juce::GlyphArrangement::getStringWidth(headingFont,"::");
+            const float gap=juce::GlyphArrangement::getStringWidth(headingFont," ");
+            const float captionLeft=static_cast<float>(getWidth())*.5f-captionWidth*.5f;
+            constexpr float markerPadding=2.0f;
+            const int markerLeft=juce::roundToInt(captionLeft-gap-markerAdvance-markerPadding);
+            const int markerWidth=juce::jmax(1,juce::roundToInt(markerAdvance+markerPadding*2.0f));
+            g.drawText("::",markerLeft,0,markerWidth,getHeight(),getJustificationType(),false);
         }
         void mouseDrag(const juce::MouseEvent& event) override
         {
@@ -115,6 +126,27 @@ private:
                 if (!container->isDragAndDropActive()) container->startDragging(juce::var(juce::String("simulant-sequencer-target:") + parameterId), this);
         }
     };
+
+    juce::TextButton performanceViewButton{"PRFM"};
+    bool showingPerformance=false;
+    ResetSlider manualSpeedSlider, performanceShapeSlider;
+    TargetLabel manualSpeedLabel, performanceShapeLabel, performanceSliceLabel, freezeTargetLabel;
+    juce::Label performanceModeLabel;
+    std::array<dca::compactRadio::LedLabelToggle,3> performanceModeOptions;
+    ResetSlider performanceSliceDivision, performanceSliceTime;
+    juce::ToggleButton manualLockButton, loopHoldButton;
+    juce::TextButton loopSyncButton{"S"};
+    juce::TextButton loopHoldModeButton{"M"};
+    bool updatingPerformanceButtons=false, momentaryHoldPressed=false;
+    void setLoopHoldFromUi(bool active);
+    void rememberPage();
+    void restorePage();
+    int lastPageState=-1;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> manualSpeedAttachment, performanceShapeAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> performanceTimeAttachment;
+    std::unique_ptr<juce::ParameterAttachment> performanceSliceAttachment;
+    bool sliceDragActive=false;
+    std::unique_ptr<juce::ParameterAttachment> manualLockAttachment, loopSyncAttachment, loopHoldAttachment, loopHoldModeAttachment;
 
     juce::TextButton setupButton;
     juce::TextButton upButton { "START" };

@@ -3,12 +3,15 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <utility>
 #include <vector>
 
 namespace
 {
+namespace tt = simulantfx::transportTiming;
+namespace sp = simulantfx::stopPerformance;
 constexpr auto engageParameterId = "transport_engage";
 constexpr auto fullSpeedMuteParameterId = "transport_fullSpeedMute";
 constexpr auto upRetriggerParameterId = "transport_upRetrigger";
@@ -67,39 +70,22 @@ public:
         if (static_cast<bool>(button.getProperties().getWithDefault("greenLedLabel", false))
             || static_cast<bool>(button.getProperties().getWithDefault("setupCog", false))
             || static_cast<bool>(button.getProperties().getWithDefault("resetIcon", false))
-            || static_cast<bool>(button.getProperties().getWithDefault("directionLed", false))
-            || static_cast<bool>(button.getProperties().getWithDefault("playModeLed", false))) return;
+            || static_cast<bool>(button.getProperties().getWithDefault("directionLed", false))) return;
         const auto bounds = button.getLocalBounds().toFloat().reduced(0.5f);
         const bool highlighted = button.getToggleState() || colour == juce::Colour(0xffd05b52) || colour == juce::Colour(0xff4fac61) || colour == juce::Colour(0xff168bd4);
         auto fill = highlighted ? templateTheme::ink(*this, juce::Colour(0xff47432c)) : templateTheme::ink(*this, juce::Colour(0xff242a30));
         if (hover) fill = fill.brighter(0.10f); if (down) fill = fill.darker(0.15f);
-        g.setColour(fill); g.fillRoundedRectangle(bounds, 3.0f);
+        const bool compactMode = static_cast<bool>(button.getProperties().getWithDefault("compactModeButton", false));
+        g.setColour(fill);
+        if (compactMode) g.fillEllipse(bounds);
+        else g.fillRoundedRectangle(bounds, 3.0f);
         const auto border = highlighted ? (colour == juce::Colour(0xffd05b52) || colour == juce::Colour(0xff4fac61) || colour == juce::Colour(0xff168bd4) ? colour : juce::Colour(0xffd2b84f)) : juce::Colour(0xff59616a);
-        g.setColour(templateTheme::ink(*this, border)); g.drawRoundedRectangle(bounds, 3.0f, 1.0f);
+        g.setColour(templateTheme::ink(*this, border));
+        if (compactMode) g.drawEllipse(bounds, 1.0f);
+        else g.drawRoundedRectangle(bounds, 3.0f, 1.0f);
     }
     void drawButtonText(juce::Graphics& g, juce::TextButton& button, bool, bool) override
     {
-        if (static_cast<bool>(button.getProperties().getWithDefault("playModeLed", false)))
-        {
-            const auto area = button.getLocalBounds().toFloat().reduced(3.0f);
-            const auto amber = templateTheme::ink(*this, juce::Colour(0xffffad42));
-            const bool on = button.getToggleState();
-            if (on)
-            {
-                g.setColour(amber.withAlpha(0.20f));
-                g.fillEllipse(area.expanded(3.0f));
-            }
-            g.setColour(on ? (button.isMouseOver() ? amber.brighter(0.10f) : amber)
-                           : templateTheme::ink(*this, juce::Colour(0xff343940)));
-            g.fillEllipse(area);
-            g.setColour(on ? amber.brighter(0.30f) : templateTheme::ink(*this, juce::Colour(0xff596069)));
-            g.drawEllipse(area, 1.0f);
-            g.setColour(on ? templateTheme::ink(*this, juce::Colour(0xff242a30)) : templateTheme::ink(*this, juce::Colour(0xffaeb6bf)));
-            g.setFont(juce::FontOptions(9.0f, juce::Font::bold));
-            g.drawText(button.getButtonText(), button.getLocalBounds(),
-                       juce::Justification::centred, false);
-            return;
-        }
         if (static_cast<bool>(button.getProperties().getWithDefault("resetIcon", false)))
         {
             const auto centre = button.getLocalBounds().toFloat().getCentre();
@@ -176,7 +162,9 @@ public:
         }
         g.setColour(button.getToggleState() ? templateTheme::ink(*this, juce::Colour(0xffd2b84f)) : templateTheme::ink(*this, juce::Colour(0xffaeb6bf)));
         g.setFont(juce::FontOptions(9.0f, juce::Font::bold));
-        auto text = button.getLocalBounds().reduced(4, 2);
+        const bool compactMode = static_cast<bool>(button.getProperties().getWithDefault("compactModeButton", false));
+        const bool compactView = static_cast<bool>(button.getProperties().getWithDefault("compactViewButton", false));
+        auto text = compactMode ? button.getLocalBounds().reduced(1, 1) : button.getLocalBounds().reduced(compactView ? 2 : 4, 2);
         if (static_cast<bool>(button.getProperties().getWithDefault("embeddedLed", false)))
             text = text.withTrimmedLeft(16);
         g.drawFittedText(button.getButtonText(), text, juce::Justification::centred, 1);
@@ -375,17 +363,17 @@ public:
                                 (0, SimulantTransport::numSyncDivisions - 1,
                                  upSyncValue != nullptr
                                      ? juce::roundToInt (upSyncValue->load()) : 5);
+        const auto downControl = downValue != nullptr ? downValue->load() : 0.20f;
+        const auto upControl = upValue != nullptr ? upValue->load() : 0.20f;
         const auto down = isSynced
-                              ? static_cast<float> (downDivision)
-                                    / static_cast<float>
-                                        (SimulantTransport::numSyncDivisions - 1)
-                              : (downValue != nullptr ? downValue->load() : 0.20f);
+            ? static_cast<float>(tt::rankOfIndex(tt::transitionOrder,downDivision))
+                / static_cast<float>(SimulantTransport::numSyncDivisions-1)
+            : tt::displayFromControl(downControl);
         const auto up = isSynced
-                            ? static_cast<float> (upDivision)
-                                  / static_cast<float>
-                                      (SimulantTransport::numSyncDivisions - 1)
-                            : (upValue != nullptr ? upValue->load() : 0.20f);
-        const auto position = processor.getVisualPosition();
+            ? static_cast<float>(tt::rankOfIndex(tt::transitionOrder,upDivision))
+                / static_cast<float>(SimulantTransport::numSyncDivisions-1)
+            : tt::displayFromControl(upControl);
+        const auto position = processor.getTravelDisplay().position;
 
         g.setColour (templateTheme::ink(getLookAndFeel(), juce::Colour(0xffd95757)));
         g.fillRect (markerX (down) - 1.5f, bar.getY() + 2.0f, 3.0f, bar.getHeight() - 4.0f);
@@ -404,16 +392,25 @@ public:
         }
         else
         {
-            const auto downSeconds = SimulantTransport::speedControlToSeconds (down);
-            const auto upSeconds = SimulantTransport::speedControlToSeconds (up);
+            const auto downSeconds = SimulantTransport::speedControlToSeconds (downControl);
+            const auto upSeconds = SimulantTransport::speedControlToSeconds (upControl);
             downText = juce::String (downSeconds, downSeconds >= 1.0f ? 2 : 3) + " s";
             upText = juce::String (upSeconds, upSeconds >= 1.0f ? 2 : 3) + " s";
         }
 
-        g.setColour (templateTheme::ink(getLookAndFeel(), juce::Colour(0xff8d949e)));
-        g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-        g.drawFittedText ("STOP " + downText + "    /    START " + upText,
-                    getLocalBounds().removeFromBottom (18), juce::Justification::centred, 1);
+        // Keep the complete timing readout centred as one line; each
+        // direction uses precisely the same theme ink as its bar marker.
+        const juce::Font timingFont(juce::FontOptions(11.0f, juce::Font::bold));
+        juce::AttributedString timingReadout;
+        timingReadout.setJustification(juce::Justification::centred);
+        timingReadout.setWordWrap(juce::AttributedString::none);
+        timingReadout.append("STOP " + downText, timingFont,
+            templateTheme::ink(getLookAndFeel(), juce::Colour(0xffd95757)));
+        timingReadout.append("    /    ", timingFont,
+            templateTheme::ink(getLookAndFeel(), juce::Colour(0xff8d949e)));
+        timingReadout.append("START " + upText, timingFont,
+            templateTheme::ink(getLookAndFeel(), juce::Colour(0xff55c96b)));
+        timingReadout.draw(g, getLocalBounds().removeFromBottom(18).toFloat());
     }
 
     void mouseDown (const juce::MouseEvent& event) override
@@ -474,23 +471,22 @@ private:
 
     void updateFromMouse (const juce::MouseEvent& event)
     {
-        const auto width = static_cast<float> (juce::jmax (1, getWidth() - 10));
-        const auto value = juce::jlimit (0.0f, 1.0f, (event.position.x - 5.0f) / width);
+        const auto bar = getBarBounds();
+        const auto width = juce::jmax(1.0f,bar.getWidth()-8.0f);
+        const auto value = juce::jlimit(0.0f,1.0f,(event.position.x-bar.getX()-4.0f)/width);
         const auto isSyncParameter = activeParameter == downSyncParameter
                                      || activeParameter == upSyncParameter;
 
         if (isSyncParameter)
         {
-            const auto division = juce::jlimit
-                                  (0, SimulantTransport::numSyncDivisions - 1,
-                                   juce::roundToInt
-                                       (value * (SimulantTransport::numSyncDivisions - 1)));
+            const auto division = tt::indexAtRank(tt::transitionOrder,
+                juce::roundToInt(value * static_cast<float>(SimulantTransport::numSyncDivisions-1)));
             activeParameter->setValueNotifyingHost
                 (activeParameter->convertTo0to1 (static_cast<float> (division)));
         }
         else
         {
-            activeParameter->setValueNotifyingHost (value);
+            activeParameter->setValueNotifyingHost(tt::controlFromDisplay(value));
         }
 
         if (isShowing()) repaint();
@@ -509,13 +505,44 @@ private:
     juce::RangedAudioParameter* activeParameter = nullptr;
 };
 
+// A wheel burst stops at a crossed zero. A fresh movement after a short
+// pause, or reversing the wheel, deliberately leaves the detent.
+struct EnvelopeBendDetent
+{
+    bool latched=false;
+    int direction=0;
+    std::uint32_t lastEvent=0;
+    float adjust(float current,float delta,std::uint32_t now,bool sameSegment) noexcept
+    {
+        const int sign=delta>0.0f?1:-1;
+        if(std::abs(current)<.000001f)current=0.0f;
+        if(!sameSegment || current!=0.0f || sign!=direction || now-lastEvent>=150u)
+            latched=false;
+        direction=sign;
+        lastEvent=now;
+        if(latched)return 0.0f;
+        const float next=std::clamp(current+delta,-1.0f,1.0f);
+        if((current<0.0f && delta>0.0f && next>=-.005f)
+           || (current>0.0f && delta<0.0f && next<=.005f))
+        {
+            latched=true;
+            return 0.0f;
+        }
+        return next;
+    }
+};
+
 class EnvelopeEditorComponent final : public juce::Component,
                                       public juce::SettableTooltipClient,
                                       private juce::Timer
 {
 public:
-    EnvelopeEditorComponent(SimulantTransport& owner,juce::AudioProcessorValueTreeState& state):processor(owner)
+    EnvelopeEditorComponent(SimulantTransport& owner,juce::AudioProcessorValueTreeState& state,
+                            std::function<std::optional<float>(const juce::String&)> saved)
+        :processor(owner),savedValue(std::move(saved))
     {
+        speedAmount=state.getParameter(pitchAmountParameterId);
+        travelShape=state.getParameter("transport_performanceShape");
         const char* enabledIds[]{pitchCurveEnabledParameterId,filterCurveEnabledParameterId,volumeCurveEnabledParameterId};
         for(int target=0;target<3;++target)
         {
@@ -533,7 +560,7 @@ public:
                 }
         }
         setName("ENVELOPE");
-        setTooltip("Left STOP, right START. Drag points; double-click empty space to add, Alt-click to remove; Shift-drag a segment to bend it.");
+        setTooltip("Left STOP, right START. Middle-click: default point; double-click a point: saved position, empty space: add. Alt-click: remove; scroll over a segment to bend (zero detent); Shift-scroll chooses START; Shift-double-click resets bend. Shift-middle-click selects START if points overlap.");
         setMouseCursor(juce::MouseCursor::NormalCursor);
         startTimerHz(30);
     }
@@ -545,7 +572,9 @@ public:
     void mouseMove(const juce::MouseEvent& event) override { updateEnvelopeCursor(event); }
     void mouseExit(const juce::MouseEvent&) override
     {
+        wheelView=-1;
         setMouseCursor(juce::MouseCursor::NormalCursor);
+        repaint();
     }
     void paint(juce::Graphics& g) override
     {
@@ -557,26 +586,48 @@ public:
         if(view==0)
         {
             g.setFont(juce::FontOptions(8.5f,juce::Font::bold));g.setColour(templateTheme::ink(getLookAndFeel(), juce::Colour(0xff8d949e)));
-            g.drawText("100%",graph.toNearestInt().withY(juce::roundToInt(graph.getY()+graph.getHeight()/3.0f)-9).withHeight(9),juce::Justification::centredLeft,false);
-            g.drawText("0%",graph.toNearestInt().withY(juce::roundToInt(graph.getY()+graph.getHeight()*2.0f/3.0f)-9).withHeight(9),juce::Justification::centredLeft,false);
+            const auto axis=graph.toNearestInt().reduced(2,0);
+            g.drawText("200%",axis.withHeight(9),juce::Justification::centredLeft,false);
+            g.drawText("100%",axis.withY(juce::roundToInt(graph.getY()+graph.getHeight()/3.0f)-9).withHeight(9),juce::Justification::centredLeft,false);
+            g.drawText("0%",axis.withY(juce::roundToInt(graph.getY()+graph.getHeight()*2.0f/3.0f)-9).withHeight(9),juce::Justification::centredLeft,false);
+            g.drawText("-100%",axis.withY(axis.getBottom()-10).withHeight(9),juce::Justification::centredLeft,false);
         }
         const float alpha=isEnabledView(view)?1.0f:.42f;
+        const auto amount=displayAmount();
+        const auto shape=displayShape();
+        const bool wheelFeedback=activePoint<0 && wheelView==view && wheelSlot>=0
+            && juce::Time::getMillisecondCounter()-lastWheelAt<850u;
         for(int direction=1;direction>=0;--direction)
         {
             const auto c=curve(view,direction);const auto colour=curveColour(view,direction);
             juce::Path path;
-            for(int i=0;i<=192;++i)
+            // Draw each original segment in sorted order, with its exact
+            // transformed endpoints. No ghost curve or unshifted handles.
+            // Sampling each segment in stored travel also captures narrow
+            // segments that could be skipped by a uniform screen grid.
+            const auto first=c.points[0];
+            path.startNewSubPath(displayPosition(first,graph,shape,amount));
+            for(int i=1;i<c.count;++i)
             {
-                const float x=float(i)/192.0f;const auto p=pointPosition(x,c.evaluate(x),graph);
-                if(i==0)path.startNewSubPath(p);else path.lineTo(p);
+                const auto& left=c.points[static_cast<std::size_t>(i-1)];
+                const auto& right=c.points[static_cast<std::size_t>(i)];
+                for(int step=1;step<=32;++step)
+                {
+                    const float t=float(step)/32.0f;
+                    const float curved=t+right.shape*t*(1.0f-t);
+                    tc::Point p{left.x+(right.x-left.x)*t,left.y+(right.y-left.y)*curved,0,-1};
+                    path.lineTo(displayPosition(p,graph,shape,amount));
+                }
             }
-            g.setColour(colour.withAlpha(alpha));g.strokePath(path,juce::PathStrokeType(direction==0?1.8f:2.8f));
+            g.setColour(colour.withAlpha(alpha));
+            g.strokePath(path,juce::PathStrokeType(direction==0?1.8f:2.8f));
             for(int i=1;i<c.count-1;++i)
             {
                 const auto& point=c.points[static_cast<std::size_t>(i)];
-                const bool active=activeDirection==direction&&activePoint==point.slot;
+                const bool active=(activeDirection==direction&&activePoint==point.slot)
+                    || (wheelFeedback&&wheelDirection==direction&&wheelSlot==point.slot);
                 const float size=active?8.0f:6.0f;
-                const auto handle=juce::Rectangle<float>(size,size).withCentre(pointPosition(point.x,point.y,graph));
+                const auto handle=juce::Rectangle<float>(size,size).withCentre(displayPosition(point,graph,shape,amount));
                 g.setColour(active?templateTheme::ink(getLookAndFeel(), juce::Colour(0xffffff72)):colour.withAlpha(alpha));
                 if(direction==0)g.fillRect(handle);else g.fillEllipse(handle);
                 g.setColour(templateTheme::ink(getLookAndFeel(), juce::Colour(0xff101616)));
@@ -584,13 +635,16 @@ public:
             }
         }
         g.setFont(juce::FontOptions(9.0f,juce::Font::bold));
-        g.setColour(templateTheme::ink(getLookAndFeel(), juce::Colour(0xffd95757)));g.drawText("L: STOP",graph.toNearestInt().reduced(5,3),juce::Justification::topLeft,false);
-        g.setColour(templateTheme::ink(getLookAndFeel(), juce::Colour(0xff55c96b)));g.drawText("R: START",graph.toNearestInt().reduced(5,3),juce::Justification::topRight,false);
-        if(activePoint>=0&&activeDirection>=0)
+        auto directionLabels=graph.toNearestInt().reduced(5,3);
+        g.setColour(templateTheme::ink(getLookAndFeel(), juce::Colour(0xffd95757)));
+        g.drawText("L: STOP",directionLabels.removeFromTop(10),juce::Justification::centredRight,false);
+        g.setColour(templateTheme::ink(getLookAndFeel(), juce::Colour(0xff55c96b)));
+        g.drawText("R: START",directionLabels.removeFromTop(10),juce::Justification::centredRight,false);
+        if(wheelFeedback || (activePoint>=0&&activeDirection>=0))
         {
-            const auto& p=controls[view][activeDirection][activePoint];
-            const float val=shaping?read(p.shape,0):read(p.y,0);
-            const auto text=shaping?juce::String("BEND ")+juce::String(juce::roundToInt(val*100))+"%":juce::String(view==0?"SPEED ":"AMOUNT ")+juce::String(juce::roundToInt((view==0?tc::pitchSpeed(val):val)*100))+"%";
+            const auto& p=wheelFeedback?controls[view][wheelDirection][wheelSlot]:controls[view][activeDirection][activePoint];
+            const float val=wheelFeedback?read(p.shape,0):read(p.y,0);
+            const auto text=wheelFeedback?juce::String("BEND ")+juce::String(juce::roundToInt(val*100))+"%":juce::String(view==0?"SPEED ":"AMOUNT ")+juce::String(juce::roundToInt((view==0?tc::pitchSpeed(tc::displayedPitchY(val,amount)):val)*100))+"%";
             g.setColour(templateTheme::ink(getLookAndFeel(), juce::Colour(0xffd7ffe0)));g.drawText(text,graph.toNearestInt().reduced(5,3),juce::Justification::centredBottom,false);
         }
         if(view == 0 && processor.isWaveformDisplayEnabled())
@@ -612,7 +666,25 @@ public:
     void mouseDown(const juce::MouseEvent& event) override
     {
         endGestures();
+        wheelView=-1;
         if(event.getNumberOfClicks()>1)return;
+        if(event.mods.isMiddleButtonDown())
+        {
+            if(graphBounds().contains(event.position))
+            {
+                float stopDistance=10.0f,startDistance=10.0f;
+                const auto stopPoint=closest(event.position,0,&stopDistance);
+                const auto startPoint=closest(event.position,1,&startDistance);
+                // Prefer the nearest handle, with an explicit START override
+                // if two (often identical at INIT) are under the mouse.
+                const bool useStart=startPoint>=0 &&
+                    (stopPoint<0 || event.mods.isShiftDown() || startDistance<stopDistance);
+                if(useStart)restorePointPosition(1,startPoint,true);
+                else if(stopPoint>=0)restorePointPosition(0,stopPoint,true);
+                repaint();
+            }
+            return;
+        }
         if(tabArea().contains(event.position))
         {
             for(int i=0;i<3;++i)if(tabBounds(i).contains(event.position))
@@ -631,35 +703,96 @@ public:
             if(nearest>=0)set(controls[view][direction][nearest].x,-1.0f);
             repaint();return;
         }
-        if(event.mods.isShiftDown())
-        {
-            activeDirection=direction;activePoint=curve(view,direction).segmentSlot(xAt(event.position));shaping=true;
-            shapeOrigin=event.position.y;shapeInitial=read(controls[view][direction][activePoint].shape,0);
-            begin(controls[view][direction][activePoint].shape);return;
-        }
+        // Shift-double-click still resets a bend; Shift-drag no longer edits it.
+        if(event.mods.isShiftDown())return;
         if(nearest<0)return;
         activeDirection=direction;activePoint=nearest;
-        auto& p=controls[view][direction][nearest];begin(p.x);begin(p.y);
+        auto& p=controls[view][direction][nearest];
+        const tc::Point stored{read(p.x,.5f),read(p.y,0.0f),0,nearest};
+        pointDragOffset=displayPosition(stored,graphBounds(),displayShape(),displayAmount())-event.position;
+        begin(p.x);begin(p.y);
     }
     void mouseDrag(const juce::MouseEvent& event) override
     {
         if(activePoint<0)return;
         auto& p=controls[view][activeDirection][activePoint];
-        if(shaping) change(p.shape,std::clamp(shapeInitial+(shapeOrigin-event.position.y)/45.0f,-1.0f,1.0f));
-        else {change(p.x,xAt(event.position));change(p.y,yAt(event.position));}
+        const auto dragged=event.position+pointDragOffset;
+        change(p.x,storedXAt(dragged));
+        if(view!=0 || displayAmount()>0.0f)change(p.y,storedYAt(dragged,read(p.y,1.0f/3.0f)));
         repaint();
     }
     void mouseUp(const juce::MouseEvent&) override {endGestures();repaint();}
+    void mouseWheelMove(const juce::MouseEvent& event,const juce::MouseWheelDetails& wheel) override
+    {
+        if(!graphBounds().contains(event.position) || activePoint>=0 || wheel.isInertial
+           || !std::isfinite(wheel.deltaY) || std::abs(wheel.deltaY)<.00001f)return;
+        const auto now=juce::Time::getMillisecondCounter();
+        const bool preferStart=event.mods.isShiftDown() || event.mods.isRightButtonDown();
+        // Stay on the originally selected segment while the mouse stays
+        // put, even across a pause at zero or if its line moves away.
+        const bool continueSegment=wheelView==view && wheelSlot>=0 && wheelPreferStart==preferStart
+            && event.position.getDistanceFrom(wheelPosition)<2.0f;
+        int direction=wheelDirection;
+        int slot=wheelSlot;
+        if(!continueSegment)
+        {
+            float stopDistance=10.0f,startDistance=10.0f;
+            const int stopPoint=closest(event.position,0,&stopDistance);
+            const int startPoint=closest(event.position,1,&startDistance);
+            const auto x=storedXAt(event.position);
+            direction=0;
+            if(preferStart)direction=1;
+            else if(stopPoint>=0 || startPoint>=0)
+                direction=startPoint>=0 && (stopPoint<0 || startDistance<stopDistance)?1:0;
+            else
+            {
+                // Pick the curve nearest the cursor at the hovered travel position.
+                // Ties select STOP; Shift-scroll explicitly selects START.
+                const float y=yAt(event.position);
+                const auto amount=displayAmount();
+                const auto stopY=curve(view,0).evaluate(x);
+                const auto startY=curve(view,1).evaluate(x);
+                const auto sy=amount>=1.0f?stopY:tc::displayedPitchY(stopY,amount);
+                const auto ay=amount>=1.0f?startY:tc::displayedPitchY(startY,amount);
+                direction=std::abs(y-ay)<std::abs(y-sy)?1:0;
+            }
+            const auto point=direction==0?stopPoint:startPoint;
+            slot=point>=0?point:curve(view,direction).segmentSlot(x);
+            wheelPosition=event.position;
+        }
+        auto* parameter=controls[view][direction][slot].shape;
+        const auto current=read(parameter,0.0f);
+        const float delta=wheel.isSmooth?std::clamp(wheel.deltaY*.5f,-.25f,.25f)
+                                        :(wheel.deltaY>0.0f?.05f:-.05f);
+        const bool same=wheelView==view && wheelDirection==direction && wheelSlot==slot;
+        const auto next=bendDetent.adjust(current,delta,now,same);
+        if(next!=current)set(parameter,next);
+        wheelView=view;wheelDirection=direction;wheelSlot=slot;lastWheelAt=now;wheelPreferStart=preferStart;
+        repaint();
+    }
     void mouseDoubleClick(const juce::MouseEvent& event) override
     {
-        if(!graphBounds().contains(event.position)||(!event.mods.isLeftButtonDown()&&!event.mods.isRightButtonDown()))return;
+        if(!graphBounds().contains(event.position) || event.mods.isMiddleButtonDown() || event.mods.isAltDown()
+           || (!event.mods.isLeftButtonDown()&&!event.mods.isRightButtonDown()))return;
         endGestures();const int direction=event.mods.isRightButtonDown()?1:0;
         const int nearest=closest(event.position,direction);
-        if(nearest>=0){set(controls[view][direction][nearest].shape,0.0f);repaint();return;}
+        // Preserve the previous bend-reset function as a modified
+        // double-click, including the incoming segment at the fixed end.
+        if(event.mods.isShiftDown())
+        {
+            const auto slot=nearest>=0?nearest:curve(view,direction).segmentSlot(storedXAt(event.position));
+            set(controls[view][direction][slot].shape,0.0f);repaint();return;
+        }
+        if(nearest>=0){restorePointPosition(direction,nearest,false);repaint();return;}
         for(int i=0;i<tc::internalPoints;++i)
         {
             auto& p=controls[view][direction][i];
-            if(read(p.x,-1)<0.0f){set(p.y,yAt(event.position));set(p.shape,0.0f);set(p.x,xAt(event.position));break;}
+            if(read(p.x,-1)<0.0f)
+            {
+                const auto storedX=storedXAt(event.position);
+                const auto fallback=curve(view,direction).evaluate(storedX);
+                set(p.y,storedYAt(event.position,fallback));set(p.shape,0.0f);set(p.x,storedX);break;
+            }
         }
         repaint();
     }
@@ -674,9 +807,17 @@ private:
     struct Parameters{juce::RangedAudioParameter* x=nullptr;juce::RangedAudioParameter* y=nullptr;juce::RangedAudioParameter* shape=nullptr;};
     std::array<std::array<std::array<Parameters,tc::slots>,2>,3> controls{};
     std::array<juce::RangedAudioParameter*,3> enabled{};
+    juce::RangedAudioParameter* speedAmount=nullptr;
+    juce::RangedAudioParameter* travelShape=nullptr;
     SimulantTransport& processor;
+    std::function<std::optional<float>(const juce::String&)> savedValue;
     int view=0,activeDirection=-1,activePoint=-1;
-    bool shaping=false;float shapeOrigin=0,shapeInitial=0;
+    int wheelView=-1,wheelDirection=-1,wheelSlot=-1;
+    std::uint32_t lastWheelAt=0;
+    juce::Point<float> wheelPosition{};
+    bool wheelPreferStart=false;
+    EnvelopeBendDetent bendDetent;
+    juce::Point<float> pointDragOffset{};
     void timerCallback() override {if(isShowing())repaint();}
     void updateEnvelopeCursor(const juce::MouseEvent& event)
     {
@@ -689,10 +830,28 @@ private:
     static void change(juce::RangedAudioParameter* p,float v){if(p)p->setValueNotifyingHost(p->convertTo0to1(v));}
     static void end(juce::RangedAudioParameter* p){if(p)p->endChangeGesture();}
     static void set(juce::RangedAudioParameter* p,float v){begin(p);change(p,v);end(p);}
+    void restorePointPosition(int direction,int slot,bool factory)
+    {
+        auto& p=controls[view][direction][slot];
+        if(p.x==nullptr || p.y==nullptr)return;
+        const auto value=[&](juce::RangedAudioParameter* parameter,const char* axis)
+        {
+            const auto initial=parameter->convertFrom0to1(parameter->getDefaultValue());
+            return factory || !savedValue ? initial
+                : savedValue(curvePointParameterId(view,direction,slot,axis)).value_or(initial);
+        };
+        const auto x=value(p.x,"X");
+        const auto y=value(p.y,"Y");
+        // X/Y are stored unshaped coordinates, just like the preset snapshot;
+        // SHAPE and SPD AMT are not reset, nor is the incoming segment bend.
+        begin(p.x);begin(p.y);
+        change(p.y,y);change(p.x,x);
+        end(p.y);end(p.x);
+    }
     void endGestures()
     {
-        if(activePoint>=0){auto& p=controls[view][activeDirection][activePoint];if(shaping)end(p.shape);else{end(p.x);end(p.y);}}
-        activePoint=activeDirection=-1;shaping=false;
+        if(activePoint>=0){auto& p=controls[view][activeDirection][activePoint];end(p.x);end(p.y);}
+        activePoint=activeDirection=-1;
     }
     bool isEnabledView(int v)const {return read(enabled[v],0)>=.5f;}
     tc::Curve curve(int v,int direction)const
@@ -706,18 +865,36 @@ private:
     juce::Rectangle<float> tabBounds(int i)const{const auto a=tabArea();const float w=(a.getWidth()-10.0f)/3.0f;return {a.getX()+(w+5.0f)*float(i),a.getY(),w,a.getHeight()};}
     juce::Rectangle<float> ledBounds(int i)const{const auto b=tabBounds(i);return juce::Rectangle<float>(6.35f,6.35f).withCentre({b.getX()+8.0f,b.getCentreY()});}
     static juce::Point<float> pointPosition(float x,float y,juce::Rectangle<float> g){return {g.getX()+x*g.getWidth(),g.getY()+y*g.getHeight()};}
-    float xAt(juce::Point<float> p)const{const auto g=graphBounds();return std::clamp((p.x-g.getX())/g.getWidth(),.001f,.999f);}
+    float xAt(juce::Point<float> p)const{const auto g=graphBounds();return std::clamp((p.x-g.getX())/g.getWidth(),0.0f,1.0f);}
     float yAt(juce::Point<float> p)const{const auto g=graphBounds();return std::clamp((p.y-g.getY())/g.getHeight(),0.0f,1.0f);}
-    int closest(juce::Point<float> p,int direction)const
+    float displayShape()const{return read(travelShape,0.0f)*.01f;}
+    float displayAmount()const{return view==0?read(speedAmount,100.0f)*.01f:1.0f;}
+    static juce::Point<float> displayPosition(const tc::Point& p,juce::Rectangle<float> graph,float shape,float amount)
+    {
+        return pointPosition(tc::displayedDepth(p.x,shape),amount>=1.0f?p.y:tc::displayedPitchY(p.y,amount),graph);
+    }
+    float storedXAt(juce::Point<float> p)const
+    {
+        return std::clamp(tc::shapedDepth(xAt(p),displayShape()),.001f,.999f);
+    }
+    float storedYAt(juce::Point<float> p,float fallback)const
+    {
+        return view==0?tc::storedPitchY(yAt(p),displayAmount(),fallback):yAt(p);
+    }
+    int closest(juce::Point<float> p,int direction,float* hitDistance=nullptr)const
     {
         const auto c=curve(view,direction);int best=-1;float distance=10.0f;
-        for(int i=1;i<c.count-1;++i){const auto& q=c.points[static_cast<std::size_t>(i)];const float d=p.getDistanceFrom(pointPosition(q.x,q.y,graphBounds()));if(d<distance){distance=d;best=q.slot;}}
+        const auto graph=graphBounds();
+        const auto shape=displayShape();
+        const auto amount=displayAmount();
+        for(int i=1;i<c.count-1;++i){const auto& q=c.points[static_cast<std::size_t>(i)];const float d=p.getDistanceFrom(displayPosition(q,graph,shape,amount));if(d<distance){distance=d;best=q.slot;}}
+        if(hitDistance!=nullptr)*hitDistance=distance;
         return best;
     }
     static juce::Colour curveColour(int v,int d){const juce::Colour c[3][2]{{juce::Colour(0xff35e7ff),juce::Colour(0xff3278ff)},{juce::Colour(0xffff9e3d),juce::Colour(0xffa96232)},{juce::Colour(0xffd76cff),juce::Colour(0xff5840bd)}};return c[v][d];}
     void paintTabs(juce::Graphics& g)const
     {
-        const char* names[]{"PITCH","FILTER","VOLUME"};
+        const char* names[]{"SPEED","FILTER","VOLUME"};
         for(int i=0;i<3;++i)
         {
             const auto b=tabBounds(i).reduced(.5f,2.0f);const auto led=ledBounds(i);const auto colour=viewColour(i);
@@ -744,7 +921,7 @@ public:
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
         setName("PLAY SEQUENCER");
         getProperties().set("midiLearnId", sequencerEnabledParameterId);
-        setTooltip ("Drive tape-stop transitions with the 64-step Play pattern.");
+        setTooltip ("Drive tape-stop transitions with the 64-step pattern.");
         startTimerHz (20);
     }
 
@@ -806,7 +983,7 @@ public:
         }
         setMouseCursor (juce::MouseCursor::NormalCursor);
         setName("PLAY SEQUENCER");
-        setTooltip ("64-step Play sequencer: drag to paint steps and reverse direction to invert them.");
+        setTooltip ("Drag to paint the 64 steps and reverse direction to invert them.");
         startTimerHz (30);
     }
 
@@ -1036,7 +1213,7 @@ public:
         waveformDisplayButton.setName("WAVEFORM DISPLAY");
         waveformDisplayButton.getProperties().set("midiLearnId", "transport_traceDisplay");
         waveformDisplayButton.setTooltip
-            ("Show or hide the persistent tape-speed trace on the PITCH envelope");
+            ("Show or hide the measured playback-speed trace on the SPEED envelope");
 
         fullSpeedMuteButton.onClick = [this]
         {
@@ -1120,7 +1297,7 @@ SimulantTransportPanel::SimulantTransportPanel (SimulantTransport& p, juce::Look
     upButton.setLookAndFeel (smallButtonLookAndFeel.get());
     downButton.setLookAndFeel (smallButtonLookAndFeel.get());
     triggerModeButton.setLookAndFeel (smallButtonLookAndFeel.get());
-    triggerModeButton.getProperties().set("playModeLed", true);
+    triggerModeButton.getProperties().set("compactModeButton", true);
     timingModeButton.setLookAndFeel (smallButtonLookAndFeel.get());
     timingModeButton.getProperties().set("greenLedLabel", true);
     timingModeButton.getProperties().set("compactSyncLed", true);
@@ -1130,7 +1307,7 @@ SimulantTransportPanel::SimulantTransportPanel (SimulantTransport& p, juce::Look
     setupButton.setButtonText (juce::String());
     setupButton.getProperties().set("setupCog", true);
     setupButton.setClickingTogglesState (true);
-    setupButton.setTooltip ("Adjust full-speed muting, trigger icon orientation and trace visibility.");
+    setupButton.setTooltip ("Select playback mode, full-speed muting, trigger icon orientation and trace visibility.");
     setupButton.onClick = [this]
     {
         showSetupPanel (setupButton.getToggleState());
@@ -1244,13 +1421,10 @@ SimulantTransportPanel::SimulantTransportPanel (SimulantTransport& p, juce::Look
     };
     addAndMakeVisible (envelopeResetButton);
 
-    sequencerViewButton.setClickingTogglesState (true);
-    sequencerViewButton.setTooltip
-        ("Switch the bottom panel between tape controls and the 64-step sequencer");
-    sequencerViewButton.onClick = [this]
-    {
-        showSequencerPanel (sequencerViewButton.getToggleState());
-    };
+    sequencerViewButton.setClickingTogglesState(false);
+    sequencerViewButton.getProperties().set("compactViewButton", true);
+    sequencerViewButton.setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    sequencerViewButton.onClick = [this] { selectView(View::sequencer); };
     addAndMakeVisible (sequencerViewButton);
 
     sequencerSyncButton.setClickingTogglesState(true);
@@ -1282,9 +1456,250 @@ SimulantTransportPanel::SimulantTransportPanel (SimulantTransport& p, juce::Look
     };
     addAndMakeVisible(sequencerResetButton);
 
+    // PERFORM substitutes for the left-hand Character controls, leaving the
+    // timing strip and full envelope graph accessible.
+    performanceViewButton.setLookAndFeel(smallButtonLookAndFeel.get());
+    performanceViewButton.setClickingTogglesState(false);
+    performanceViewButton.getProperties().set("compactViewButton", true);
+    performanceViewButton.setName("PERFORM");
+    performanceViewButton.setTooltip("Adjust POSITION, MUTE AT, BLEND and SLICE; Lock and Freeze are available.");
+    performanceViewButton.setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    performanceViewButton.onClick = [this] { selectView(View::perform); };
+    addAndMakeVisible(performanceViewButton);
+    auto configureLabel=[this](juce::Label& label,const char* text,const char* tip)
+    {
+        label.setText(text,juce::dontSendNotification);
+        label.setName(text); label.setTooltip(tip);
+        label.setFont(juce::FontOptions(10.5f,juce::Font::bold));
+        label.setColour(juce::Label::textColourId,juce::Colour(0xff8d949e));
+        label.setJustificationType(juce::Justification::centred);
+        addAndMakeVisible(label);
+    };
+    configureLabel(manualSpeedLabel,"POS","Sweep the shared STOP/START envelopes from normal playback to the stop position.");
+    manualSpeedLabel.setName("POSITION");
+    manualSpeedLabel.parameterId="transport_manualSpeed";
+    manualSpeedLabel.headingStyle=true;
+    manualSpeedLabel.setJustificationType(juce::Justification::centredTop);
+    manualSpeedLabel.setInterceptsMouseClicks(true,false);
+    configureLabel(performanceModeLabel,"MODE","Select Classic, Loop or Modern playback.");
+    configureLabel(performanceSliceLabel,"SLICE","Set the rhythmic playback duration; drag the heading to a sequencer target box.");
+    performanceSliceLabel.parameterId="transport_slice";
+    performanceSliceLabel.headingStyle=true;
+    performanceSliceLabel.setInterceptsMouseClicks(true,false);
+    performanceSliceLabel.setJustificationType(juce::Justification::centredTop);
+    manualSpeedSlider.setLookAndFeel(&sharedKnobLookAndFeel);
+    manualSpeedSlider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+    manualSpeedSlider.setTextBoxStyle(juce::Slider::TextBoxBelow,false,60,18);
+    manualSpeedSlider.setMouseDragSensitivity(100);
+    manualSpeedSlider.setName("POSITION");
+    manualSpeedSlider.setTooltip("Sweep the existing speed, filter and volume envelopes; release to return to 100% unless Lock is on.");
+    manualSpeedSlider.getProperties().set("midiLearnId","transport_manualSpeed");
+    manualSpeedSlider.setColour(juce::Slider::rotarySliderFillColourId,juce::Colour(0xffd2b84f));
+    manualSpeedSlider.setColour(juce::Slider::textBoxTextColourId,juce::Colour(0xff8d949e).brighter(.18f));
+    manualSpeedSlider.setColour(juce::Slider::textBoxBackgroundColourId,juce::Colours::transparentBlack);
+    manualSpeedSlider.setColour(juce::Slider::textBoxOutlineColourId,juce::Colours::transparentBlack);
+    manualSpeedSlider.reset=[this](bool init){
+        auto* param=processor.getValueTreeState().getParameter("transport_manualSpeed");
+        if(param==nullptr) return;
+        const auto factory=param->convertFrom0to1(param->getDefaultValue());
+        manualSpeedSlider.setValue(init || !savedValue?factory:savedValue("transport_manualSpeed").value_or(factory),juce::sendNotificationSync);
+    };
+    addAndMakeVisible(manualSpeedSlider);
+    manualSpeedAttachment=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state,"transport_manualSpeed",manualSpeedSlider);
+    manualSpeedSlider.textFromValueFunction=[](double v){return juce::String(v,1)+"%";};
+    manualSpeedSlider.valueFromTextFunction=[](const juce::String& s){return s.getDoubleValue();};
+    // Spring only after an actual UI drag; MIDI/DAW automation remain absolute.
+    manualSpeedSlider.onDragEnd=[this]{
+        if (!manualLockButton.getToggleState())
+            manualSpeedSlider.setValue(100.0,juce::sendNotificationSync);
+    };
+    dca::compactRadio::configureHeading(performanceModeLabel);
+    performanceModeLabel.setJustificationType(juce::Justification::centred);
+    const std::array<const char*,3> modeNames{"CLASSIC","LOOP","MODERN"};
+    const std::array<const char*,3> modeTips{"Classic: continuous tape slowdown.","Loop: repeat a captured slice.","Modern: retrigger slowed live segments in time."};
+    for (std::size_t i=0;i<performanceModeOptions.size();++i)
+    {
+        auto& button=performanceModeOptions[i];
+        dca::compactRadio::configure(button);
+        button.setLookAndFeel(&sharedKnobLookAndFeel);
+        button.setButtonText(modeNames[i]);
+        button.setName("TapeStop Mode");
+        button.setTooltip(modeTips[i]);
+        button.setClickingTogglesState(false);
+        button.getProperties().set("midiLearnId","transport_stopMode");
+        button.onClick=[this,i]{
+            if (auto* param=processor.getValueTreeState().getParameter("transport_stopMode"))
+            {
+                const auto value=param->convertTo0to1(static_cast<float>(i));
+                if (param->getValue()!=value)
+                {
+                    param->beginChangeGesture();
+                    param->setValueNotifyingHost(value);
+                    param->endChangeGesture();
+                }
+            }
+            updatePerformanceControls();
+        };
+        addAndMakeVisible(button);
+    }
+    auto configureSlice=[this](ResetSlider& slider,const char* id,const char* tip)
+    {
+        slider.setLookAndFeel(&sharedKnobLookAndFeel);
+        slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        slider.setTextBoxStyle(juce::Slider::TextBoxBelow,false,76,18);
+        slider.getProperties().set("midiLearnId",id);
+        slider.setName("Slice Length");
+        slider.setTooltip(tip);
+        slider.setMouseDragSensitivity(100);
+        slider.setColour(juce::Slider::rotarySliderFillColourId,juce::Colour(0xffd2b84f));
+        slider.setColour(juce::Slider::textBoxTextColourId,juce::Colour(0xff8d949e).brighter(.18f));
+        slider.setColour(juce::Slider::textBoxBackgroundColourId,juce::Colours::transparentBlack);
+        slider.setColour(juce::Slider::textBoxOutlineColourId,juce::Colours::transparentBlack);
+        auto* target=&slider;
+        slider.reset=[this,id,target](bool init){
+            if (auto* param=processor.getValueTreeState().getParameter(id))
+            {
+                const auto factory=param->convertFrom0to1(param->getDefaultValue());
+                target->setValue(init || !savedValue?factory:savedValue(id).value_or(factory),juce::sendNotificationSync);
+            }
+        };
+        addAndMakeVisible(slider);
+    };
+    configureLabel(performanceShapeLabel,"SHAPE","Bend the existing STOP/START envelopes without changing their points.");
+    performanceShapeLabel.parameterId="transport_performanceShape";
+    performanceShapeLabel.headingStyle=true;
+    performanceShapeLabel.setJustificationType(juce::Justification::centredTop);
+    performanceShapeLabel.setInterceptsMouseClicks(true,false);
+    configureSlice(performanceShapeSlider,"transport_performanceShape",
+        "Negative makes the stop sharper, positive makes it more gradual; zero preserves the existing curves.");
+    performanceShapeAttachment=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state,"transport_performanceShape",performanceShapeSlider);
+    performanceShapeSlider.setName("Shape");
+    performanceShapeSlider.setTextBoxStyle(juce::Slider::TextBoxBelow,false,44,18);
+    performanceShapeSlider.getProperties().set("hasCentreDetent",true);
+    performanceShapeSlider.getProperties().set("centreDetentValue",0.0);
+    performanceShapeSlider.centreDetent=true;
+    performanceShapeSlider.textFromValueFunction=[](double v){return juce::String(juce::roundToInt(v))+"%";};
+    performanceShapeSlider.valueFromTextFunction=[](const juce::String& text){return text.getDoubleValue();};
+    performanceShapeSlider.updateText();
+    configureSlice(performanceSliceDivision,"transport_slice","Set the duration as a host-tempo note division (T: triplet, D: dotted).");
+    configureSlice(performanceSliceTime,"transport_sliceMs","Set the free-running duration in milliseconds.");
+    performanceTimeAttachment=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state,"transport_sliceMs",performanceSliceTime);
+    performanceSliceDivision.setRange(0.0,static_cast<double>(sp::sliceOrder.size()-1),1.0);
+    performanceSliceDivision.textFromValueFunction=[](double v)
+    {
+        return juce::String(sp::names[static_cast<std::size_t>(tt::indexAtRank(sp::sliceOrder,juce::roundToInt(v)))]);
+    };
+    performanceSliceDivision.valueFromTextFunction=[](const juce::String& text)
+    {
+        for (std::size_t i=0;i<sp::names.size();++i)
+            if (text.trim().equalsIgnoreCase(sp::names[i]))
+                return static_cast<double>(tt::rankOfIndex(sp::sliceOrder,static_cast<int>(i)));
+        return text.getDoubleValue();
+    };
+    auto* sliceParameter=state.getParameter("transport_slice");
+    performanceSliceAttachment=std::make_unique<juce::ParameterAttachment>(*sliceParameter,[this](float value){
+        performanceSliceDivision.setValue(tt::rankOfIndex(sp::sliceOrder,juce::roundToInt(value)),juce::dontSendNotification);
+    });
+    performanceSliceDivision.reset=[this,sliceParameter](bool init){
+        const auto factory=sliceParameter->convertFrom0to1(sliceParameter->getDefaultValue());
+        const auto index=init || !savedValue?factory:savedValue("transport_slice").value_or(factory);
+        performanceSliceDivision.setValue(tt::rankOfIndex(sp::sliceOrder,juce::roundToInt(index)),juce::sendNotificationSync);
+    };
+    performanceSliceDivision.onDragStart=[this]{
+        sliceDragActive=true; performanceSliceAttachment->beginGesture();
+    };
+    performanceSliceDivision.onDragEnd=[this]{
+        if (sliceDragActive) { sliceDragActive=false; performanceSliceAttachment->endGesture(); }
+    };
+    performanceSliceDivision.onValueChange=[this]{
+        const auto index=static_cast<float>(tt::indexAtRank(sp::sliceOrder,juce::roundToInt(performanceSliceDivision.getValue())));
+        if (sliceDragActive) performanceSliceAttachment->setValueAsPartOfGesture(index);
+        else performanceSliceAttachment->setValueAsCompleteGesture(index);
+    };
+    performanceSliceAttachment->sendInitialUpdate();
+    performanceSliceTime.textFromValueFunction=[](double v){return juce::String(v,1)+" ms";};
+    performanceSliceTime.valueFromTextFunction=[](const juce::String& text){return text.getDoubleValue();};
+    performanceSliceDivision.updateText(); performanceSliceTime.updateText();
+    auto configureButton=[this](juce::Button& button,const char* id,const char* name,const char* tip)
+    {
+        button.setLookAndFeel(&sharedKnobLookAndFeel);
+        button.getProperties().set("midiLearnId",id);
+        button.setName(name); button.setTooltip(tip);
+        button.setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        addAndMakeVisible(button);
+    };
+    configureButton(manualLockButton,"transport_manualLock","Speed Lock","Retain SPEED after release; unlock to return immediately to 100%.");
+    manualLockButton.getProperties().set("mixLockIcon",true);
+    manualLockButton.getProperties().set("lockSurround",true);
+    manualLockButton.getProperties().set("yellowActive",true);
+    manualLockButton.setClickingTogglesState(true);
+    configureButton(loopSyncButton,"transport_loopFree","Slice Sync","Active S follows host note divisions; inactive S uses milliseconds.");
+    loopSyncButton.setLookAndFeel(smallButtonLookAndFeel.get());
+    loopSyncButton.getProperties().set("compactModeButton",true);
+    loopSyncButton.setClickingTogglesState(true);
+    configureButton(loopHoldButton,"transport_loopHold","Loop Hold","Capture and repeat even at 100% SPEED.");
+    loopHoldButton.getProperties().set("snowflakeIcon",true);
+    loopHoldButton.getProperties().set("holdCrystal",true);
+    loopHoldButton.getProperties().set("freezeTargetInset",true);
+    loopHoldButton.getProperties().set("yellowActive",true);
+    loopHoldButton.setClickingTogglesState(false);
+    loopHoldButton.setTriggeredOnMouseDown(true);
+    configureButton(loopHoldModeButton,"transport_holdToggle","Hold Mode","M: hold while pressed; T: toggle on each press.");
+    loopHoldModeButton.setLookAndFeel(smallButtonLookAndFeel.get());
+    loopHoldModeButton.getProperties().set("compactModeButton",true);
+    configureLabel(freezeTargetLabel,"::","Drag to a sequencer target box to automate Freeze.");
+    freezeTargetLabel.setName("Loop Hold");
+    freezeTargetLabel.parameterId="transport_loopHold";
+    freezeTargetLabel.headingStyle=freezeTargetLabel.markerOnly=true;
+    freezeTargetLabel.setInterceptsMouseClicks(true,false);
+    loopHoldModeButton.setClickingTogglesState(true);
+    auto attachButton=[this,&state](juce::Button& button,const char* id,bool inverted)
+    {
+        auto* target=&button;
+        auto attachment=std::make_unique<juce::ParameterAttachment>(*state.getParameter(id),[this,target,inverted](float v)
+        {
+            const juce::ScopedValueSetter<bool> guard(updatingPerformanceButtons,true);
+            target->setToggleState((v>=.5f)!=inverted,juce::dontSendNotification);
+        });
+        attachment->sendInitialUpdate();
+        return attachment;
+    };
+    manualLockAttachment=attachButton(manualLockButton,"transport_manualLock",false);
+    loopSyncAttachment=attachButton(loopSyncButton,"transport_loopFree",true);
+    loopHoldAttachment=attachButton(loopHoldButton,"transport_loopHold",false);
+    loopHoldModeAttachment=attachButton(loopHoldModeButton,"transport_holdToggle",false);
+    manualLockButton.onClick=[this]{
+        const bool locked=manualLockButton.getToggleState();
+        manualLockAttachment->setValueAsCompleteGesture(locked?1.0f:0.0f);
+        if (!locked) manualSpeedSlider.setValue(100.0,juce::sendNotificationSync);
+    };
+    loopSyncButton.onClick=[this]{
+        loopSyncAttachment->setValueAsCompleteGesture(loopSyncButton.getToggleState()?0.0f:1.0f);
+        updatePerformanceControls();
+    };
+    loopHoldButton.onStateChange=[this]{
+        if (updatingPerformanceButtons || loopHoldModeButton.getToggleState()) return;
+        const bool pressed=loopHoldButton.isDown();
+        if (pressed!=momentaryHoldPressed)
+        {
+            momentaryHoldPressed=pressed;
+            setLoopHoldFromUi(pressed);
+        }
+    };
+    loopHoldButton.onClick=[this]{
+        if (loopHoldModeButton.getToggleState()) setLoopHoldFromUi(!loopHoldButton.getToggleState());
+    };
+    loopHoldModeButton.onClick=[this]{
+        loopHoldModeButton.setButtonText(loopHoldModeButton.getToggleState()?"T":"M");
+        loopHoldModeAttachment->setValueAsCompleteGesture(loopHoldModeButton.getToggleState()?1.0f:0.0f);
+        momentaryHoldPressed=false;
+        setLoopHoldFromUi(false);
+    };
+    manualSpeedSlider.updateText();
+
     mainTrigger = std::make_unique<MainTriggerComponent> (processor);
     timingBar = std::make_unique<TimingBarComponent> (processor, state);
-    auto editor = std::make_unique<EnvelopeEditorComponent> (processor, state);
+    auto editor = std::make_unique<EnvelopeEditorComponent> (processor, state, savedValue);
     editor->onViewChanged = [this] { updateQuickControls(); };
     envelopeEditor = std::move(editor);
     setupPanel = std::make_unique<SetupPanelComponent>
@@ -1316,7 +1731,7 @@ SimulantTransportPanel::SimulantTransportPanel (SimulantTransport& p, juce::Look
         addAndMakeVisible (*slider);
     }
 
-    pitchAmountSlider.setTooltip ("Scale the signed playback-speed deviation from normal speed.");
+    pitchAmountSlider.setTooltip ("Scale the envelope around normal speed; 0% is normal, 100% uses the full curve. The displayed curve and points follow the amount directly.");
     filterAmountSlider.setTooltip ("Maximum low-pass filtering reached by the curve");
     volumeAmountSlider.setTooltip ("Maximum volume reduction reached by the curve");
     driveSlider.setTooltip ("Tape-style saturation amount");
@@ -1364,12 +1779,20 @@ SimulantTransportPanel::SimulantTransportPanel (SimulantTransport& p, juce::Look
     updateTimingModeText();
     updateBottomControlText();
     updateMotionButtonColours();
-    characterBankButton.setLookAndFeel(smallButtonLookAndFeel.get());
-    characterBankButton.setClickingTogglesState(true);
-    characterBankButton.setTooltip("Switch between Drive, Mute At, Blend and Wow, Flutter, Flux without changing their settings.");
-    characterBankButton.setName("CHARACTER BANK");
-    characterBankButton.onClick = [this] { showingMotionBank = characterBankButton.getToggleState(); updateQuickControls(); };
-    addAndMakeVisible(characterBankButton);
+    for (auto* button : { &characterButton, &envelopeViewButton })
+    {
+        button->setLookAndFeel(smallButtonLookAndFeel.get());
+        button->setClickingTogglesState(false);
+        button->getProperties().set("compactViewButton", true);
+        button->setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        addAndMakeVisible(*button);
+    }
+    characterButton.setName("CHARACTER");
+    characterButton.setTooltip("Adjust Drive, Wow, Flutter and Flux; the envelope editor remains visible.");
+    characterButton.onClick = [this] { selectView(View::character); };
+    envelopeViewButton.setName("ENVELOPE");
+    envelopeViewButton.setTooltip("Adjust Shape and all three envelope amounts; the envelope editor remains visible.");
+    envelopeViewButton.onClick = [this] { selectView(View::envelope); };
     sequencerViewButton.setButtonText("SEQ");
     sequencerViewButton.getProperties().set("embeddedLed", true);
     sequencerViewButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xffc2c4c3));
@@ -1378,7 +1801,7 @@ SimulantTransportPanel::SimulantTransportPanel (SimulantTransport& p, juce::Look
     mark(upButton, upRetriggerParameterId, "START"); mark(downButton, downRetriggerParameterId, "STOP");
     mark(triggerModeButton, triggerModeParameterId, "PLAY MODE"); mark(timingModeButton, timingModeParameterId, "TIMING MODE");
     mark(muteAtSlider, muteAtParameterId, "MUTE AT");
-    mark(pitchAmountSlider, pitchAmountParameterId, "PITCH AMOUNT");
+    mark(pitchAmountSlider, pitchAmountParameterId, "SPEED AMOUNT");
     mark(filterAmountSlider, filterAmountParameterId, "FILTER AMOUNT"); mark(volumeAmountSlider, volumeAmountParameterId, "VOLUME AMOUNT");
     mark(driveSlider, driveParameterId, "DRIVE"); mark(wowSlider, wowParameterId, "WOW"); mark(flutterSlider, flutterParameterId, "FLUTTER");
     mark(fluxSlider, fluxParameterId, "FLUX"); mark(mixSlider, mixParameterId, "TRANSPORT BLEND");
@@ -1390,7 +1813,7 @@ SimulantTransportPanel::SimulantTransportPanel (SimulantTransport& p, juce::Look
     setupButton.setName("SETUP"); sequencerViewButton.setName("PLAY SEQUENCER"); envelopeResetButton.setName("ENVELOPE RESET");
     sequencerSyncButton.setName("PLAY SEQUENCER SYNC");
     sequencerResetButton.setName("PLAY SEQUENCER RESET");
-    sequencerViewButton.setTooltip("Drive tape-stop transitions with the 64-step Play pattern.");
+    sequencerViewButton.setTooltip("Open the 64-step pattern editor; the separate LED enables playback.");
     std::array<ResetSlider*, 9> resetSliders { &muteAtSlider, &pitchAmountSlider, &filterAmountSlider, &volumeAmountSlider, &driveSlider, &wowSlider, &flutterSlider, &fluxSlider, &mixSlider };
     std::array<TargetLabel*, 9> targetLabels { &muteAtValueLabel, &pitchAmountValueLabel, &filterAmountValueLabel, &volumeAmountValueLabel, &driveValueLabel, &wowValueLabel, &flutterValueLabel, &fluxValueLabel, &mixValueLabel };
     const std::array<const char*, 9> resetIds { muteAtParameterId, pitchAmountParameterId, filterAmountParameterId, volumeAmountParameterId, driveParameterId, wowParameterId, flutterParameterId, fluxParameterId, mixParameterId };
@@ -1416,8 +1839,6 @@ SimulantTransportPanel::SimulantTransportPanel (SimulantTransport& p, juce::Look
     // All nine controls share four compact slots; attachments remain independent.
     for (auto* slider : resetSliders)
         slider->setTextBoxStyle(juce::Slider::TextBoxBelow, false, 44, 18);
-    for (auto* label : targetLabels)
-        label->compactHeading = true;
     const std::array<ResetSlider*, 3> amounts { &pitchAmountSlider, &filterAmountSlider, &volumeAmountSlider };
     for (int i=0; i<3; ++i)
     {
@@ -1483,7 +1904,7 @@ SimulantTransportPanel::SimulantTransportPanel (SimulantTransport& p, juce::Look
         return juce::jlimit(juce::jlimit(1.0, 64.0, playDials[2].getValue()), 64.0, value);
     };
     for (auto& dial : playDials) dial.updateText();
-    updatePages();
+    restorePage();
     startTimerHz (30);
 
 }
@@ -1491,9 +1912,23 @@ SimulantTransportPanel::SimulantTransportPanel (SimulantTransport& p, juce::Look
 SimulantTransportPanel::~SimulantTransportPanel()
 {
     stopTimer();
+    manualSpeedSlider.onDragEnd=nullptr;
+    manualSpeedSlider.setLookAndFeel(nullptr);
+    performanceShapeSlider.setLookAndFeel(nullptr);
+    for (auto& button:performanceModeOptions) button.setLookAndFeel(nullptr);
+    if (sliceDragActive) performanceSliceAttachment->endGesture();
+    performanceSliceDivision.onDragStart=nullptr; performanceSliceDivision.onDragEnd=nullptr;
+    performanceSliceDivision.onValueChange=nullptr;
+    performanceSliceAttachment.reset();
+    performanceSliceDivision.setLookAndFeel(nullptr); performanceSliceTime.setLookAndFeel(nullptr);
+    performanceViewButton.setLookAndFeel(nullptr); manualLockButton.setLookAndFeel(nullptr);
+    if (momentaryHoldPressed) setLoopHoldFromUi(false);
+    loopHoldButton.onStateChange=nullptr;
+    loopSyncButton.setLookAndFeel(nullptr); loopHoldButton.setLookAndFeel(nullptr); loopHoldModeButton.setLookAndFeel(nullptr);
     for (auto& dial : playDials) dial.setLookAndFeel(nullptr);
     setupPanel.reset();
-    characterBankButton.setLookAndFeel(nullptr);
+    characterButton.setLookAndFeel(nullptr);
+    envelopeViewButton.setLookAndFeel(nullptr);
     setupButton.setLookAndFeel (nullptr);
     upButton.setLookAndFeel (nullptr);
     downButton.setLookAndFeel (nullptr);
@@ -1519,6 +1954,7 @@ SimulantTransportPanel::~SimulantTransportPanel()
 void SimulantTransportPanel::timerCallback()
 {
     if (!isShowing()) return;
+    if (processor.getEditorPageState()!=lastPageState) restorePage();
     triggerModeButton.setMouseCursor(juce::MouseCursor::PointingHandCursor);
     upPowerButton.setMouseCursor(juce::MouseCursor::PointingHandCursor);
     downPowerButton.setMouseCursor(juce::MouseCursor::PointingHandCursor);
@@ -1527,6 +1963,7 @@ void SimulantTransportPanel::timerCallback()
     updateBottomControlText();
     updateMotionButtonColours();
     updatePlayDialVisibility();
+    updatePerformanceControls();
 }
 
 void SimulantTransportPanel::updateTimingModeText()
@@ -1541,7 +1978,7 @@ void SimulantTransportPanel::updateTargetHighlights(
 {
     // Only headings change colour; the amount rotaries retain their own
     // envelope accents independently of sequencer assignment.
-    const std::array<TargetLabel*, 9> labels { &muteAtValueLabel, &pitchAmountValueLabel,
+    const std::array<TargetLabel*, 13> labels { &manualSpeedLabel, &performanceShapeLabel, &performanceSliceLabel, &freezeTargetLabel, &muteAtValueLabel, &pitchAmountValueLabel,
         &filterAmountValueLabel, &volumeAmountValueLabel, &driveValueLabel,
         &wowValueLabel, &flutterValueLabel, &fluxValueLabel, &mixValueLabel };
     for (auto* label : labels)
@@ -1555,10 +1992,58 @@ void SimulantTransportPanel::updateTargetHighlights(
     }
 }
 
+void SimulantTransportPanel::updateAnimatedDisplays(const std::function<std::optional<float>(const juce::String&)>& animatedValue)
+{
+    // The controls are outside the editor's main dial collection. Use the same
+    // display-only property and never write the animated value into APVTS.
+    for (auto* slider : std::array<ResetSlider*,13>{ &manualSpeedSlider,&performanceShapeSlider,&performanceSliceDivision,&performanceSliceTime,
+         &muteAtSlider,&pitchAmountSlider,&filterAmountSlider,&volumeAmountSlider,&driveSlider,
+         &wowSlider,&flutterSlider,&fluxSlider,&mixSlider })
+    {
+        auto value=animatedValue(slider->getProperties().getWithDefault("midiLearnId",juce::var()).toString());
+        if (value.has_value() && slider==&performanceSliceDivision)
+        {
+            constexpr auto last=static_cast<float>(sp::sliceOrder.size()-1);
+            value=static_cast<float>(tt::rankOfIndex(sp::sliceOrder,juce::roundToInt(*value*last)))/last;
+        }
+        auto& props=slider->getProperties();
+        if (value.has_value())
+        {
+            if (!props.contains("animatedNormalised") ||
+                std::abs(static_cast<float>(props["animatedNormalised"])-*value)>0.000001f)
+            {
+                props.set("animatedNormalised",*value);
+                slider->repaint();
+            }
+        }
+        else if (props.contains("animatedNormalised"))
+        {
+            props.remove("animatedNormalised");
+            slider->repaint();
+        }
+    }
+    const auto freezeValue=animatedValue("transport_loopHold");
+    auto& freezeProps=loopHoldButton.getProperties();
+    if (freezeValue.has_value())
+    {
+        const bool active=*freezeValue>=.5f;
+        if (!freezeProps.contains("sequencedFreeze") || static_cast<bool>(freezeProps["sequencedFreeze"])!=active)
+        {
+            freezeProps.set("sequencedFreeze",active);
+            loopHoldButton.repaint();
+        }
+    }
+    else if (freezeProps.contains("sequencedFreeze"))
+    {
+        freezeProps.remove("sequencedFreeze");
+        loopHoldButton.repaint();
+    }
+}
+
 void SimulantTransportPanel::updateBottomControlText()
 {
     muteAtValueLabel.setText("MUTE AT", juce::dontSendNotification);
-    pitchAmountValueLabel.setText("PTCH AMT", juce::dontSendNotification);
+    pitchAmountValueLabel.setText("SPD AMT", juce::dontSendNotification);
     filterAmountValueLabel.setText("FLTR AMT", juce::dontSendNotification);
     volumeAmountValueLabel.setText("VOL AMT", juce::dontSendNotification);
     driveValueLabel.setText("DRIVE", juce::dontSendNotification);
@@ -1597,44 +2082,102 @@ void SimulantTransportPanel::updateMotionButtonColours()
     downButton.setColour (juce::TextButton::buttonOnColourId, down);
 }
 
-void SimulantTransportPanel::showSetupPanel(bool value) { showingSetup = value; showingSequencer = false; updatePages(); }
-void SimulantTransportPanel::showSequencerPanel(bool value) { showingSequencer = value; showingSetup = false; updatePages(); }
+void SimulantTransportPanel::showSetupPanel(bool value) { showingSetup = value; showingSequencer = showingPerformance = false; rememberPage(); updatePages(); }
+void SimulantTransportPanel::selectView(View view)
+{
+    showingSetup = false;
+    showingSequencer = view == View::sequencer;
+    showingPerformance = view == View::perform;
+    if (view == View::character || view == View::envelope)
+        showingEnvelope = view == View::envelope;
+    rememberPage();
+    updatePages();
+}
+void SimulantTransportPanel::rememberPage()
+{
+    lastPageState=(showingEnvelope?4:0)+(showingPerformance?3:showingSequencer?2:showingSetup?1:0);
+    processor.rememberEditorPageState(lastPageState);
+}
+void SimulantTransportPanel::restorePage()
+{
+    lastPageState=processor.getEditorPageState();
+    showingEnvelope=(lastPageState&4)!=0;
+    showingSetup=(lastPageState&3)==1;
+    showingSequencer=(lastPageState&3)==2;
+    showingPerformance=(lastPageState&3)==3;
+    updatePages();
+}
+void SimulantTransportPanel::setLoopHoldFromUi(bool active)
+{
+    const juce::ScopedValueSetter<bool> guard(updatingPerformanceButtons,true);
+    loopHoldButton.setToggleState(active,juce::dontSendNotification);
+    if (loopHoldAttachment!=nullptr) loopHoldAttachment->setValueAsCompleteGesture(active?1.0f:0.0f);
+}
 void SimulantTransportPanel::updatePages()
 {
     setupButton.setToggleState(showingSetup, juce::dontSendNotification);
     sequencerViewButton.setToggleState(showingSequencer, juce::dontSendNotification);
+    performanceViewButton.setToggleState(showingPerformance,juce::dontSendNotification);
+    const bool characterView = !showingSetup && !showingSequencer && !showingPerformance;
+    characterButton.setToggleState(characterView && !showingEnvelope, juce::dontSendNotification);
+    envelopeViewButton.setToggleState(characterView && showingEnvelope, juce::dontSendNotification);
     const bool graph = !showingSequencer;
-    timingBar->setVisible(graph); envelopeEditor->setVisible(graph);
+    timingBar->setVisible(!showingSequencer); envelopeEditor->setVisible(graph);
     envelopeResetButton.setVisible(graph);
-    setupButton.setVisible(graph);
+    setupButton.setVisible(!showingSequencer);
     setupPanel->setVisible(showingSetup && graph); sequencerPanel->setVisible(showingSequencer);
     updatePlayDialVisibility();
     sequencerEnableLed->setVisible(true);
-    timingModeButton.setVisible(graph);
+    timingModeButton.setVisible(!showingSequencer);
+    updatePerformanceControls();
     updateQuickControls();
     resized(); repaint();
 }
+void SimulantTransportPanel::updatePerformanceControls()
+{
+    for (auto* control : std::array<juce::Component*,11>{ &manualSpeedSlider,&manualSpeedLabel,&muteAtSlider,&muteAtValueLabel,
+         &mixSlider,&mixValueLabel,&performanceSliceLabel,&manualLockButton,&loopSyncButton,&loopHoldModeButton,&freezeTargetLabel })
+        control->setVisible(showingPerformance);
+    performanceModeLabel.setVisible(showingSetup);
+    loopHoldButton.setVisible(showingPerformance);
+    const int mode=juce::roundToInt(processor.getValueTreeState().getRawParameterValue("transport_stopMode")->load());
+    for (std::size_t i=0;i<performanceModeOptions.size();++i)
+    {
+        performanceModeOptions[i].setVisible(showingSetup);
+        performanceModeOptions[i].setToggleState(mode==static_cast<int>(i),juce::dontSendNotification);
+    }
+    const bool rhythmic=mode!=0;
+    const bool looping=mode==1;
+    const bool sync=loopSyncButton.getToggleState();
+    performanceSliceLabel.parameterId=sync?"transport_slice":"transport_sliceMs";
+    loopHoldModeButton.setButtonText(loopHoldModeButton.getToggleState()?"T":"M");
+    performanceSliceDivision.setVisible(showingPerformance && sync);
+    performanceSliceTime.setVisible(showingPerformance && !sync);
+    performanceSliceDivision.setEnabled(rhythmic); performanceSliceTime.setEnabled(rhythmic);
+    performanceSliceLabel.setAlpha(rhythmic?1.0f:.48f);
+    loopSyncButton.setEnabled(rhythmic);
+    loopSyncButton.setAlpha(rhythmic?1.0f:.48f);
+    if ((!looping || !showingPerformance || loopHoldModeButton.getToggleState()) && momentaryHoldPressed)
+    {
+        momentaryHoldPressed=false;
+        setLoopHoldFromUi(false);
+    }
+    freezeTargetLabel.setAlpha(looping?1.0f:.48f);
+    loopHoldButton.setEnabled(looping); loopHoldButton.setAlpha(looping?1.0f:.48f);
+    loopHoldModeButton.setEnabled(looping); loopHoldModeButton.setAlpha(looping?1.0f:.48f);
+}
 void SimulantTransportPanel::updateQuickControls()
 {
-    const bool visible = !showingSetup && !showingSequencer;
-    const int view = static_cast<EnvelopeEditorComponent*>(envelopeEditor.get())->selectedView();
-    const std::array<ResetSlider*, 3> amounts { &pitchAmountSlider, &filterAmountSlider, &volumeAmountSlider };
-    const std::array<TargetLabel*, 3> labels { &pitchAmountValueLabel, &filterAmountValueLabel, &volumeAmountValueLabel };
-    for (int i=0; i<3; ++i)
-    {
-        amounts[static_cast<size_t>(i)]->setVisible(visible && i == view);
-        labels[static_cast<size_t>(i)]->setVisible(visible && i == view);
-    }
-    const std::array<juce::Component*, 6> levelBank { &driveSlider, &driveValueLabel,
-        &muteAtSlider, &muteAtValueLabel, &mixSlider, &mixValueLabel };
-    const std::array<juce::Component*, 6> motionBank { &wowSlider, &wowValueLabel,
-        &flutterSlider, &flutterValueLabel, &fluxSlider, &fluxValueLabel };
-    for (auto* component : levelBank) component->setVisible(visible && !showingMotionBank);
-    for (auto* component : motionBank) component->setVisible(visible && showingMotionBank);
-    characterBankButton.setToggleState(showingMotionBank, juce::dontSendNotification);
-    characterBankButton.setButtonText(showingMotionBank ? "CHAR 2" : "CHAR 1");
-    characterBankButton.setEnabled(visible);
-    characterBankButton.setAlpha(visible ? 1.0f : .32f);
+    const bool bankVisible = !showingSetup && !showingSequencer && !showingPerformance;
+    const bool envelopeVisible = bankVisible && showingEnvelope;
+    const bool characterVisible = bankVisible && !showingEnvelope;
+    for (auto* control : std::array<juce::Component*,8>{ &performanceShapeSlider, &performanceShapeLabel,
+        &pitchAmountSlider, &pitchAmountValueLabel, &filterAmountSlider, &filterAmountValueLabel,
+        &volumeAmountSlider, &volumeAmountValueLabel })
+        control->setVisible(envelopeVisible);
+    for (auto* control : std::array<juce::Component*,8>{ &driveSlider, &driveValueLabel,
+        &wowSlider, &wowValueLabel, &flutterSlider, &flutterValueLabel, &fluxSlider, &fluxValueLabel })
+        control->setVisible(characterVisible);
 }
 void SimulantTransportPanel::updatePlayDialVisibility()
 {
@@ -1669,27 +2212,66 @@ void SimulantTransportPanel::resized()
 {
     // Transport uses 604 x 159, with its top aligned to the main MIX heading.
     mainTrigger->setBounds(2, 2, 102, 77);
-    upButton.setBounds(109, 2, 65, 23); downButton.setBounds(180, 2, 74, 23);
-    sequencerViewButton.setBounds(109, 29, 65, 23);
-    sequencerResetButton.setBounds(109, 56, 65, 23);
+    constexpr int buttonGap = 4;
+    constexpr int groupLeft = 109, groupRight = 254;
+    constexpr int rowHeight = 23, firstRow = 2;
+    constexpr int secondRow = firstRow + rowHeight + buttonGap;
+    constexpr int thirdRow = secondRow + rowHeight + buttonGap;
+    constexpr int stopWidth = 74;
+    constexpr int startWidth = groupRight - groupLeft - stopWidth - buttonGap;
+    constexpr int seqWidth = 40, envWidth = 23, charWidth = 37;
+    constexpr int envLeft = groupLeft + seqWidth + buttonGap;
+    constexpr int charLeft = envLeft + envWidth + buttonGap;
+    constexpr int performLeft = charLeft + charWidth + buttonGap;
+    static_assert(envLeft+envWidth==groupLeft+startWidth);
+    static_assert(charLeft==groupRight-stopWidth);
+    upButton.setBounds(groupLeft, firstRow, startWidth, rowHeight);
+    downButton.setBounds(groupRight - stopWidth, firstRow, stopWidth, rowHeight);
+    sequencerViewButton.setBounds(groupLeft, secondRow, seqWidth, rowHeight);
+    sequencerResetButton.setBounds(groupLeft, thirdRow, startWidth, rowHeight);
+    characterButton.setBounds(charLeft, secondRow, charWidth, rowHeight);
+    envelopeViewButton.setBounds(envLeft, secondRow, envWidth, rowHeight);
+    performanceViewButton.setBounds(performLeft, secondRow, groupRight - performLeft, rowHeight);
+    // MODE shares the settings row with the existing three buttons, not the
+    // performance bank. Every rotary uses the existing four-column grid.
+    performanceModeLabel.setBounds(2,83,78,13);
+    for (std::size_t row=0;row<performanceModeOptions.size();++row)
+        performanceModeOptions[row].setBounds(4,96+static_cast<int>(row)*18,78,18);
+    manualSpeedLabel.setBounds(1,89,62,13);
+    manualSpeedSlider.setBounds(2,104,60,48);
+    performanceSliceLabel.setBounds(190,89,62,13);
+    performanceSliceDivision.setBounds(183,104,76,48);
+    performanceSliceTime.setBounds(183,104,76,48);
+    loopSyncButton.setBounds(243,112,14,14);
+    // The Play sequencer RESET occupies this row only when SEQ is open.
+    // In PERFORM, a compact Freeze shares the lock height and houses its marker and mode button.
+    constexpr int lockSize = 26;
+    constexpr int freezeLeft = groupLeft + lockSize + buttonGap;
+    manualLockButton.setBounds(groupLeft, thirdRow, lockSize, lockSize);
+    loopHoldButton.setBounds(freezeLeft, thirdRow, 42, lockSize);
+    freezeTargetLabel.setBounds(freezeLeft + 2, thirdRow + 1, 14, 10);
+    loopHoldModeButton.setBounds(freezeLeft + 2, thirdRow + 11, 14, 14);
+    freezeTargetLabel.toFront(false); loopHoldModeButton.toFront(false);
+    loopSyncButton.toFront(false);
     // Independent mode selector overlays the Play button, not its trigger gesture.
-    triggerModeButton.setBounds(8, 8, 18, 18);
+    triggerModeButton.setBounds(8, 8, 14, 14);
     triggerModeButton.toFront(false);
-    characterBankButton.setBounds(180, 29, 74, 23);
     upPowerButton.setBounds(114, 6, 14, 14); downPowerButton.setBounds(185, 6, 14, 14);
     upPowerButton.toFront(false); downPowerButton.toFront(false);
-    // Keep original design sizes and scale both graph components uniformly.
-    constexpr float graphScale = 344.0f / 364.0f;
+    // The surround begins 6 px left of this component, and PLAY starts 2 px
+    // inside it. Match that 8 px left margin on the right of the surround.
+    constexpr float graphScaleY = 344.0f / 364.0f;
+    constexpr float graphScaleX = 337.0f / 364.0f;
     timingBar->setTransform(juce::AffineTransform()); timingBar->setBounds(0, 0, 364, 46);
-    timingBar->setTransform(juce::AffineTransform::scale(graphScale).translated(260.0f, 0.0f));
+    timingBar->setTransform(juce::AffineTransform::scale(graphScaleX, graphScaleY).translated(260.0f, 0.0f));
     timingModeButton.setBounds(261, 27, 63, 16);
     timingModeButton.toFront(false);
     envelopeEditor->setTransform(juce::AffineTransform()); envelopeEditor->setBounds(0, 0, 364, 120);
-    envelopeEditor->setTransform(juce::AffineTransform::scale(graphScale).translated(260.0f, 42.5f));
-    setupPanel->setBounds(2, 83, 142, 70);
+    envelopeEditor->setTransform(juce::AffineTransform::scale(graphScaleX, graphScaleY).translated(260.0f, 42.5f));
+    setupPanel->setBounds(110, 83, 142, 70);
     // Reset and settings icons share the right edge below the speed bar.
-    envelopeResetButton.setBounds(565, 27, 18, 16);
-    setupButton.setBounds(585, 27, 18, 16);
+    envelopeResetButton.setBounds(558, 27, 18, 16);
+    setupButton.setBounds(578, 27, 18, 16);
     envelopeResetButton.toFront(false); setupButton.toFront(false);
     // The Play page uses the full panel width below the transport buttons.
     if (showingSequencer)
@@ -1719,13 +2301,21 @@ void SimulantTransportPanel::resized()
     placeQuick(driveSlider, driveValueLabel, 0);
     placeQuick(muteAtSlider, muteAtValueLabel, 1);
     placeQuick(mixSlider, mixValueLabel, 2);
-    placeQuick(wowSlider, wowValueLabel, 0);
-    placeQuick(flutterSlider, flutterValueLabel, 1);
-    placeQuick(fluxSlider, fluxValueLabel, 2);
-    placeQuick(pitchAmountSlider, pitchAmountValueLabel, 3);
-    // Preserve the measured space after :: and between PTCH and AMT at 10.5 px.
-    const auto pitchHeading = pitchAmountValueLabel.getBounds();
-    pitchAmountValueLabel.setBounds(pitchHeading.withSizeKeepingCentre(72, pitchHeading.getHeight()));
-    placeQuick(filterAmountSlider, filterAmountValueLabel, 3);
+    placeQuick(wowSlider, wowValueLabel, 1);
+    placeQuick(flutterSlider, flutterValueLabel, 2);
+    placeQuick(fluxSlider, fluxValueLabel, 3);
+    placeQuick(performanceShapeSlider, performanceShapeLabel, 0);
+    placeQuick(pitchAmountSlider, pitchAmountValueLabel, 1);
+    placeQuick(filterAmountSlider, filterAmountValueLabel, 2);
     placeQuick(volumeAmountSlider, volumeAmountValueLabel, 3);
+    // Expand only the heading hit area as needed, keeping its centre fixed.
+    // Round to even width so the caption centre stays on the same integer grid.
+    for (auto* label : std::array<TargetLabel*,12>{ &manualSpeedLabel,&performanceShapeLabel,&performanceSliceLabel,
+         &driveValueLabel,&muteAtValueLabel,&mixValueLabel,&wowValueLabel,&flutterValueLabel,&fluxValueLabel,
+         &pitchAmountValueLabel,&filterAmountValueLabel,&volumeAmountValueLabel })
+    {
+        const auto b=label->getBounds();
+        const int width=(juce::jmax(b.getWidth(),label->requiredHeadingWidth())+1)&~1;
+        label->setBounds(b.withSizeKeepingCentre(width,b.getHeight()));
+    }
 }

@@ -41,6 +41,7 @@ juce::String sequencerStepParameterId (int stepIndex)
 }
 
 namespace tc = simulantfx::transportcurves;
+namespace sp = simulantfx::stopPerformance;
 juce::String curvePointParameterId(int target,int direction,int point,const char* axis)
 {
     const char* names[] {"pitch","filter","volume"};
@@ -49,9 +50,9 @@ juce::String curvePointParameterId(int target,int direction,int point,const char
 
 juce::StringArray makeSyncDivisionNames()
 {
-    return { "4 BAR", "2 BAR", "1 BAR", "1/2", "1/2T",
-             "1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T",
-             "1/32", "1/32T", "1/64" };
+    juce::StringArray names;
+    for (const auto* name : simulantfx::transportTiming::transitionNames) names.add(name);
+    return names;
 }
 
 juce::StringArray makeSequencerResolutionNames()
@@ -67,7 +68,9 @@ juce::StringArray makeSequencerResolutionNames()
 SimulantTransport::SimulantTransport(juce::AudioProcessor& owner, juce::AudioProcessorValueTreeState& state)
     : host(owner), parameters(state)
 {
-    continuousControls = { parameters.getRawParameterValue(muteAtParameterId), parameters.getRawParameterValue(filterAmountParameterId), parameters.getRawParameterValue(volumeAmountParameterId), parameters.getRawParameterValue(driveParameterId), parameters.getRawParameterValue(wowParameterId), parameters.getRawParameterValue(flutterParameterId), parameters.getRawParameterValue(fluxParameterId), parameters.getRawParameterValue(mixParameterId), parameters.getRawParameterValue(pitchAmountParameterId) };
+    continuousControls = { parameters.getRawParameterValue(muteAtParameterId), parameters.getRawParameterValue(filterAmountParameterId), parameters.getRawParameterValue(volumeAmountParameterId), parameters.getRawParameterValue(driveParameterId), parameters.getRawParameterValue(wowParameterId), parameters.getRawParameterValue(flutterParameterId), parameters.getRawParameterValue(fluxParameterId), parameters.getRawParameterValue(mixParameterId), parameters.getRawParameterValue(pitchAmountParameterId), parameters.getRawParameterValue("transport_manualSpeed"), parameters.getRawParameterValue("transport_performanceShape"), parameters.getRawParameterValue("transport_slice"), parameters.getRawParameterValue("transport_sliceMs"), parameters.getRawParameterValue("transport_loopHold") };
+    performanceMode=parameters.getRawParameterValue("transport_stopMode");
+    performanceFree=parameters.getRawParameterValue("transport_loopFree");
     fullSpeedMuteParameterValue = parameters.getRawParameterValue(fullSpeedMuteParameterId);
     reversedValue = parameters.getRawParameterValue("transport_reverseDisplay");
     traceValue = parameters.getRawParameterValue("transport_traceDisplay");
@@ -101,6 +104,12 @@ SimulantTransport::~SimulantTransport()
     parameters.removeParameterListener(engageParameterId, this);
     parameters.removeParameterListener(upRetriggerParameterId, this);
     parameters.removeParameterListener(downRetriggerParameterId, this);
+}
+
+void SimulantTransport::rememberEditorPageState(int value)
+{
+    if (editorPageState.exchange(value,std::memory_order_relaxed)!=value)
+        host.updateHostDisplay(juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
 }
 
 void SimulantTransport::parameterChanged(const juce::String& id, float value)
@@ -155,7 +164,7 @@ void SimulantTransport::addParameters(juce::AudioProcessorValueTreeState::Parame
                  makeSyncDivisionNames(), 5));
     layout.add (std::make_unique<juce::AudioParameterBool>
                 (juce::ParameterID { pitchCurveEnabledParameterId, 1 },
-                 "Transport Pitch Curve Enabled", true));
+                 "Transport Speed Curve Enabled", true));
     layout.add (std::make_unique<juce::AudioParameterBool>
                 (juce::ParameterID { filterCurveEnabledParameterId, 1 },
                  "Transport Filter Curve Enabled", false));
@@ -163,7 +172,7 @@ void SimulantTransport::addParameters(juce::AudioProcessorValueTreeState::Parame
                 (juce::ParameterID { volumeCurveEnabledParameterId, 1 },
                  "Transport Volume Curve Enabled", false));
     layout.add (std::make_unique<juce::AudioParameterFloat>
-                (juce::ParameterID { pitchAmountParameterId, 1 }, "Transport Pitch Amount",
+                (juce::ParameterID { pitchAmountParameterId, 1 }, "Transport Speed Amount",
                  juce::NormalisableRange<float> { 0.0f, 100.0f, 1.0f }, 100.0f));
     layout.add (std::make_unique<juce::AudioParameterFloat>
                 (juce::ParameterID { filterAmountParameterId, 1 }, "Transport Filter Amount",
@@ -215,7 +224,7 @@ void SimulantTransport::addParameters(juce::AudioProcessorValueTreeState::Parame
                     (juce::ParameterID { sequencerStepParameterId (step), 1 },
                      "Transport Sequencer Step " + juce::String (step + 1), false));
 
-    const char* names[] {"Pitch","Filter","Volume"};
+    const char* names[] {"Speed","Filter","Volume"};
     for(int target=0;target<3;++target)
         for(int direction=0;direction<2;++direction)
             for(int point=0;point<tc::slots;++point)
@@ -237,27 +246,35 @@ void SimulantTransport::addParameters(juce::AudioProcessorValueTreeState::Parame
 
     layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"transport_reverseDisplay", 1}, "Transport Reverse Display", false));
     layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"transport_traceDisplay", 1}, "Transport Trace Display", true));
+    layout.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"transport_manualSpeed",1},
+        "TapeStop Position",juce::NormalisableRange<float>{0.0f,100.0f},100.0f));
+    layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"transport_manualLock",1},"TapeStop Speed Lock",false));
+    layout.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{"transport_stopMode",1},
+        "TapeStop Mode",juce::StringArray{"Classic","Loop","Modern"},0));
+    juce::StringArray sliceNames;
+    for (const auto* name: sp::names) sliceNames.add(name);
+    layout.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{"transport_slice",1},
+        "TapeStop Slice Length",sliceNames,5));
+    layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"transport_loopFree",1},"TapeStop Free Slice",false));
+    layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"transport_loopHold",1},"TapeStop Loop Hold",false));
+    layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"transport_holdToggle",1},"TapeStop Hold Toggle",true));
+    layout.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"transport_sliceMs",1},"TapeStop Slice Time",
+        juce::NormalisableRange<float>{10.0f,12000.0f,0.1f,0.35f},250.0f));
+    layout.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"transport_performanceShape",1},
+        "TapeStop Shape",juce::NormalisableRange<float>{-100.0f,100.0f},0.0f));
 }
 
 float SimulantTransport::speedControlToSeconds (float controlValue) noexcept
 {
-    const auto speed = juce::jlimit (0.0f, 1.0f, controlValue);
-    // The curve reaches 8 seconds at the far-left position while retaining
-    // the approved 20% default at approximately 0.71 seconds.
-    return 0.05f + 7.95f * std::pow (1.0f - speed, 11.152854f);
+    return simulantfx::transportTiming::secondsFromControl(controlValue);
 }
 
 float SimulantTransport::syncDivisionToSeconds (int divisionIndex,
                                                          float bpm) noexcept
 {
-    static constexpr float quarterNoteMultipliers[numSyncDivisions]
-        { 16.0f, 8.0f, 4.0f, 2.0f, 4.0f / 3.0f,
-          1.0f, 2.0f / 3.0f, 0.5f, 1.0f / 3.0f, 0.25f,
-          1.0f / 6.0f, 0.125f, 1.0f / 12.0f, 0.0625f };
-
     const auto safeIndex = juce::jlimit (0, numSyncDivisions - 1, divisionIndex);
     const auto safeBpm = juce::jlimit (20.0f, 400.0f, bpm);
-    return (60.0f / safeBpm) * quarterNoteMultipliers[safeIndex];
+    return (60.0f / safeBpm) * simulantfx::transportTiming::transitionBeats[static_cast<std::size_t>(safeIndex)];
 }
 
 juce::String SimulantTransport::syncDivisionName (int divisionIndex)
@@ -276,7 +293,15 @@ void SimulantTransport::prepareToPlay (double sampleRate, int channels)
     wasActive = false;
     controlsSupplied = false;
     currentSampleRate = sampleRate > 0.0 ? sampleRate : 48000.0;
-    tapeBufferSize = juce::jmax (2, juce::roundToInt (currentSampleRate * 30.0));
+    tapeBufferSize = juce::jmax (2, juce::roundToInt (currentSampleRate * sp::maxSliceHistorySeconds) + 2);
+    performance.prepare(currentSampleRate);
+    lastStopMode=0; modeFadeRemaining=0;
+    modeFadeTotal=juce::jmax(1,juce::roundToInt(currentSampleRate*.005));
+    lastPitchOutput={}; modeFadeFrom={};
+    manualSpeedSmooth=previousManualTarget=manualPitchSmooth=1.0f;
+    performanceShapeSmooth=0.0f;
+    manualDirection=0; performanceFreeSamples=0.0;
+    performanceFreePpq=0.0;
     tapeBuffer.assign (static_cast<size_t> (juce::jmax (1, channels)),
                        std::vector<float> (static_cast<size_t> (tapeBufferSize), 0.0f));
     characterBufferSize = juce::jmax (2, juce::roundToInt (currentSampleRate * 0.030));
@@ -315,6 +340,11 @@ void SimulantTransport::prepareToPlay (double sampleRate, int channels)
     envelopeEffectSmoothingAmount = 1.0f - std::exp
                                     (-1.0f / static_cast<float>
                                                   (currentSampleRate * 0.005));
+    // Restore the proven 5 ms time constant for signed speed changes.
+    speedSmoothingAmount=envelopeEffectSmoothingAmount;
+    currentTapeSpeedGain=1.0f;
+    lastEffectiveSpeed=1.0f;
+    manualTraceActive=false;
     currentEnvelopeFilterAmount = 0.0f;
     currentEnvelopeVolumeGain = 1.0f;
     currentPitchCurveMix = parameters.getRawParameterValue
@@ -327,6 +357,7 @@ void SimulantTransport::prepareToPlay (double sampleRate, int channels)
     currentFluxAmount = parameters.getRawParameterValue (fluxParameterId)->load() / 100.0f;
     currentMixAmount = parameters.getRawParameterValue (mixParameterId)->load() / 100.0f;
     visualPosition.store (0.0f, std::memory_order_relaxed);
+    manualVisualPosition.store (0.0f, std::memory_order_relaxed);
     motionDirection.store (MotionDirection::inactive, std::memory_order_relaxed);
     currentBpm.store (120.0f, std::memory_order_relaxed);
     retriggerRequested.store(MotionDirection::inactive, std::memory_order_relaxed);
@@ -340,7 +371,7 @@ void SimulantTransport::prepareToPlay (double sampleRate, int channels)
 void SimulantTransport::beginSlowdown (bool enabled)
 {
     const auto startPosition = visualPosition.load (std::memory_order_relaxed);
-    resetWaveformTrace (currentSpeed, startPosition);
+    resetWaveformTrace (lastEffectiveSpeed, startPosition);
 
     if (! enabled)
     {
@@ -375,7 +406,7 @@ void SimulantTransport::beginSlowdown (bool enabled)
 void SimulantTransport::beginSpeedup (bool enabled)
 {
     const auto startPosition = visualPosition.load (std::memory_order_relaxed);
-    resetWaveformTrace (currentSpeed, startPosition);
+    resetWaveformTrace (lastEffectiveSpeed, startPosition);
 
     if (! enabled)
     {
@@ -409,7 +440,8 @@ void SimulantTransport::beginSpeedup (bool enabled)
 
 void SimulantTransport::beginReentry()
 {
-    currentSpeed = 1.0f;
+    // The speed reaches unity through the existing smoother while the
+    // re-entry crossfade returns to the live timeline.
     reentryPosition = 0;
     motionState = MotionState::reentering;
     motionDirection.store (MotionDirection::inactive, std::memory_order_relaxed);
@@ -432,10 +464,9 @@ void SimulantTransport::advanceMotionState()
             if (transitionPosition >= transitionLength)
             {
                 motionState = MotionState::stopped;
-                currentSpeed = 0.0f;
                 visualPosition.store (1.0f, std::memory_order_relaxed);
                 motionDirection.store (MotionDirection::inactive, std::memory_order_relaxed);
-                recordWaveformTrace (0.0f, 1.0f);
+                recordWaveformTrace (lastEffectiveSpeed, 1.0f);
             }
             break;
         }
@@ -451,7 +482,7 @@ void SimulantTransport::advanceMotionState()
 
             if (transitionPosition >= transitionLength)
             {
-                recordWaveformTrace (1.0f, 0.0f);
+                recordWaveformTrace (lastEffectiveSpeed, 0.0f);
                 beginReentry();
             }
             break;
@@ -490,6 +521,17 @@ float SimulantTransport::readTapeSample (int channel) const noexcept
     return channelBuffer[static_cast<size_t> (first)]
            + fraction * (channelBuffer[static_cast<size_t> (second)]
                          - channelBuffer[static_cast<size_t> (first)]);
+}
+
+float SimulantTransport::readTapeLag(int channel,double lag) const noexcept
+{
+    double pos=static_cast<double>(writePosition)-lag;
+    if (pos<0.0) pos+=static_cast<double>(tapeBufferSize);
+    const auto first=static_cast<int>(pos);
+    const auto next=(first+1)%tapeBufferSize;
+    const auto f=static_cast<float>(pos-first);
+    const auto& samples=tapeBuffer[static_cast<size_t>(channel)];
+    return samples[static_cast<size_t>(first)]+(samples[static_cast<size_t>(next)]-samples[static_cast<size_t>(first)])*f;
 }
 
 float SimulantTransport::readCharacterSample (int channel,
@@ -554,13 +596,13 @@ void SimulantTransport::recordWaveformTrace (float speed,
 }
 
 void SimulantTransport::processBlock (juce::AudioBuffer<float>& buffer,
-                                               int blockOffset)
+                                               int blockOffset, const simulantfx::sidechain::Sample* externalGate, bool externalFreeze)
 {
     juce::ScopedNoDenormals noDenormals;
 
     const auto inputChannels = juce::jmin(buffer.getNumChannels(), static_cast<int>(tapeBuffer.size()));
 
-    if (tapeBufferSize < 2 || tapeBuffer.empty()
+    if (inputChannels <= 0 || tapeBufferSize < 2 || tapeBuffer.empty()
         || characterBufferSize < 2 || characterBuffer.empty())
         return;
 
@@ -625,6 +667,23 @@ void SimulantTransport::processBlock (juce::AudioBuffer<float>& buffer,
                                   continuousValue(7)
                                       / 100.0f);
     const auto captureWaveform = isWaveformDisplayEnabled();
+    const auto manualTarget=juce::jlimit(0.0f,1.0f,continuousValue(9)*.01f);
+    const auto shapeTarget=juce::jlimit(-1.0f,1.0f,continuousValue(10)*.01f);
+    const int stopMode=juce::jlimit(0,2,juce::roundToInt(performanceMode->load()));
+    if (stopMode!=lastStopMode)
+    {
+        lastStopMode=stopMode;
+        modeFadeFrom=lastPitchOutput;
+        modeFadeRemaining=modeFadeTotal;
+    }
+    const auto slice=static_cast<size_t>(juce::jlimit(0,static_cast<int>(sp::divisions.size())-1,
+        juce::roundToInt(continuousValue(11))));
+    const double sliceBeats=sp::divisions[slice];
+    const double ppqStep=static_cast<double>(currentBpm.load(std::memory_order_relaxed))/(60.0*currentSampleRate);
+    const bool freeLoop=performanceFree->load()>=0.5f;
+    const int sliceSamples=juce::jmax(2,juce::roundToInt(freeLoop ? continuousValue(12)*.001*currentSampleRate : sliceBeats/ppqStep));
+    const int classicTapeCapacity=juce::jmax(2,juce::roundToInt(currentSampleRate*sp::classicHistorySeconds));
+    const bool baseLoopHold=stopMode==sp::loop && continuousValue(13)>=0.5f;
     const auto sequencerEnabled = parameters.getRawParameterValue
                                   (sequencerEnabledParameterId)->load() >= 0.5f;
     const auto sequencerUsesFreeClock = parameters.getRawParameterValue
@@ -686,6 +745,8 @@ void SimulantTransport::processBlock (juce::AudioBuffer<float>& buffer,
 
     for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
     {
+        const bool externalActive=externalGate && externalGate[sample].active;
+        const bool loopHold=baseLoopHold || (stopMode==sp::loop && externalFreeze && externalActive);
         auto effectiveEngage = manualGateActive;
 
         if (sequencerControlsPlay)
@@ -730,6 +791,7 @@ void SimulantTransport::processBlock (juce::AudioBuffer<float>& buffer,
             sequencerGateActive.store (false, std::memory_order_relaxed);
         }
 
+        effectiveEngage=effectiveEngage || (!externalFreeze && externalActive);
         // A manual directional retrigger overrides the current gate until its next edge.
         if (sample == 0 && retrigger != MotionDirection::inactive)
         {
@@ -771,6 +833,14 @@ void SimulantTransport::processBlock (juce::AudioBuffer<float>& buffer,
             tapeBuffer[static_cast<size_t> (channel)][static_cast<size_t> (writePosition)]
                 = buffer.getSample (channel, sample);
         if(validTapeSamples<tapeBufferSize) ++validTapeSamples;
+        const float inputLeft=buffer.getSample(0,sample);
+        const float inputRight=inputChannels>1?buffer.getSample(1,sample):inputLeft;
+        performance.record(inputLeft,inputRight);
+        if (manualTarget < previousManualTarget) manualDirection=0;
+        else if (manualTarget > previousManualTarget) manualDirection=1;
+        previousManualTarget=manualTarget;
+        manualSpeedSmooth+=(manualTarget-manualSpeedSmooth)*envelopeEffectSmoothingAmount;
+        if (std::abs(manualTarget-manualSpeedSmooth)<.00001f) manualSpeedSmooth=manualTarget;
 
         const auto reentryMix = motionState == MotionState::reentering
                                     ? juce::jlimit (0.0f, 1.0f,
@@ -779,32 +849,45 @@ void SimulantTransport::processBlock (juce::AudioBuffer<float>& buffer,
                                     : 0.0f;
 
         const auto transitionPositionNow = visualPosition.load (std::memory_order_relaxed);
+        performanceShapeSmooth+=(shapeTarget-performanceShapeSmooth)*envelopeEffectSmoothingAmount;
+        if (std::abs(shapeTarget-performanceShapeSmooth)<.00001f) performanceShapeSmooth=shapeTarget;
+        const auto shapedTravel=tc::shapedDepth(transitionPositionNow,performanceShapeSmooth);
         const auto fluxMotionActive = motionState == MotionState::slowing
-                                      || motionState == MotionState::speeding;
+                                      || motionState == MotionState::speeding
+                                      || std::abs(manualTarget-manualSpeedSmooth)>.00001f;
         const auto curveMotionActive = motionState == MotionState::slowing
                                        || motionState == MotionState::stopped
                                        || motionState == MotionState::speeding;
         const size_t direction = motionState == MotionState::speeding ? 1u : 0u;
-        const auto pitchCurveAmount = curveMotionActive && pitchCurveEnabled
-            ? blockCurves[0][direction].evaluate(transitionPositionNow) : 1.0f/3.0f;
         const auto filterCurveAmount = curveMotionActive && filterCurveEnabled
-            ? blockCurves[1][direction].evaluate(transitionPositionNow) : 0.0f;
+            ? blockCurves[1][direction].evaluate(shapedTravel) : 0.0f;
         const auto volumeCurveAmount = curveMotionActive && volumeCurveEnabled
-            ? blockCurves[2][direction].evaluate(transitionPositionNow) : 0.0f;
+            ? blockCurves[2][direction].evaluate(shapedTravel) : 0.0f;
 
         const bool pitchPathEnabled = pitchCurveEnabled
             && (pitchAmount > 0.0f || targetFluxAmount > 0.0f || currentFluxAmount > 0.000001f);
         currentPitchCurveMix += ((pitchPathEnabled ? 1.0f : 0.0f)
                                  - currentPitchCurveMix)
                                 * envelopeEffectSmoothingAmount;
-        const auto targetPitchSpeed = curveMotionActive
-                                          ? tc::applyPitchAmount(tc::pitchSpeed(pitchCurveAmount), pitchAmount) : 1.0f;
-        currentSpeed += (targetPitchSpeed - currentSpeed)
-                        * envelopeEffectSmoothingAmount;
+        const auto targetPitchSpeed = curveMotionActive && pitchCurveEnabled
+            ? tc::requestedSpeed(blockCurves[0][direction],transitionPositionNow,performanceShapeSmooth,pitchAmount) : 1.0f;
+        currentSpeed += (targetPitchSpeed - currentSpeed) * speedSmoothingAmount;
+        const float manualDepth=1.0f-manualSpeedSmooth;
+        const bool manualActive=manualTarget<.99999f || manualDepth>.00001f;
+        const float shapedManualDepth=tc::shapedDepth(manualDepth,performanceShapeSmooth);
+        const float manualPitchTarget=manualActive && pitchCurveEnabled
+            ? tc::requestedSpeed(blockCurves[0][manualDirection],manualDepth,performanceShapeSmooth,pitchAmount)
+            : 1.0f;
+        manualPitchSmooth+=(manualPitchTarget-manualPitchSmooth)*speedSmoothingAmount;
+        if (!manualActive) manualPitchSmooth=1.0f;
+        const float manualFilter=manualActive && filterCurveEnabled
+            ? blockCurves[1][manualDirection].evaluate(shapedManualDepth)*filterAmount : 0.0f;
+        const float manualVolume=manualActive && volumeCurveEnabled
+            ? blockCurves[2][manualDirection].evaluate(shapedManualDepth)*volumeAmount : 0.0f;
         const auto targetEnvelopeFilterAmount = filterCurveEnabled
-                                                     ? filterCurveAmount * filterAmount : 0.0f;
+                                                     ? juce::jmax(filterCurveAmount * filterAmount,manualFilter) : 0.0f;
         const auto targetEnvelopeVolumeGain = volumeCurveEnabled
-                                                  ? 1.0f - volumeCurveAmount * volumeAmount
+                                                  ? (1.0f - volumeCurveAmount * volumeAmount)*(1.0f-manualVolume)
                                                   : 1.0f;
         currentEnvelopeFilterAmount += (targetEnvelopeFilterAmount
                                         - currentEnvelopeFilterAmount)
@@ -832,7 +915,7 @@ void SimulantTransport::processBlock (juce::AudioBuffer<float>& buffer,
                 auto nextTarget = randomBipolar;
                 const auto transitionDepth = std::sqrt
                                              (juce::jlimit (0.0f, 1.0f,
-                                                            transitionPositionNow));
+                                                            juce::jmax(transitionPositionNow,manualDepth)));
                 const auto errorChance = 0.20f * currentFluxAmount
                                          * currentFluxAmount * transitionDepth;
 
@@ -858,7 +941,7 @@ void SimulantTransport::processBlock (juce::AudioBuffer<float>& buffer,
                                 * fluxVariationSmoothingAmount;
         const auto fluxDepth = 0.20f + 0.80f
                                * std::sqrt (juce::jlimit (0.0f, 1.0f,
-                                                         transitionPositionNow));
+                                                         juce::jmax(transitionPositionNow,manualDepth)));
         const auto fluxSemitoneRange = 0.25f * currentFluxAmount
                                        + 3.50f * currentFluxAmount
                                                      * currentFluxAmount;
@@ -881,14 +964,47 @@ void SimulantTransport::processBlock (juce::AudioBuffer<float>& buffer,
         const auto muteApplies = motionState == MotionState::slowing
                                  || motionState == MotionState::stopped
                                  || motionState == MotionState::speeding;
-        const auto muteAtThresholdReached = muteApplies
-                                            && transitionPositionNow >= muteAt;
+        const auto muteAtThresholdReached = (muteApplies || manualActive)
+                                            && juce::jmax(transitionPositionNow,manualDepth) >= muteAt;
         const auto fullSpeedShouldMute = fullSpeedMute
-                                         && motionState == MotionState::fullSpeed;
+                                         && motionState == MotionState::fullSpeed && !manualActive && !loopHold;
         const auto targetMuteGain = muteAtThresholdReached || fullSpeedShouldMute
                                         ? 0.0f : 1.0f;
         currentMuteGain += (targetMuteGain - currentMuteGain) * muteSmoothingAmount;
 
+        // Manual speed is unity-neutral and independent of the timed trigger.
+        // The new modes also accept the existing timed pitch envelope.
+        const bool timedPitch=motionState!=MotionState::fullSpeed && currentPitchCurveMix>.000001f;
+        const auto timedSpeed=timedPitch?1.0f+(currentSpeed*fluxPitchRatio-1.0f)*currentPitchCurveMix:1.0f;
+        const auto combinedSpeed=manualPitchSmooth*timedSpeed*(manualActive && !timedPitch ? fluxPitchRatio : 1.0f);
+        // Keep the rhythmic reader active through unity crossings, including
+        // overspeed and reverse, during the complete timed transition.
+        const bool useRhythm=stopMode!=sp::classic && timedPitch && pitchPathEnabled && curveMotionActive;
+        const bool requested=(manualActive && pitchCurveEnabled && pitchAmount>0.0f) || useRhythm || loopHold;
+        const bool renderPerformance=requested || performance.active();
+        if (renderPerformance)
+        {
+            // Absolute PPQ when supplied, a continuous BPM-based clock otherwise.
+            const double position=hostPlaying && hasPpqPosition?blockPpqPosition+sample*ppqStep:performanceFreePpq;
+            const auto cell=static_cast<std::int64_t>(std::floor(juce::jlimit(-1.0e12,1.0e12,freeLoop ? performanceFreeSamples/sliceSamples : position/sliceBeats)));
+            performance.begin(stopMode,requested,combinedSpeed,sliceSamples,cell,freeLoop,validTapeSamples,tapeBufferSize);
+        }
+
+        const bool tapeActive=currentPitchCurveMix>0.000001f && motionState!=MotionState::fullSpeed;
+        double nextReadLag=0.0;
+        float tapeSpeed=1.0f;
+        if (tapeActive)
+        {
+            auto readSpeed=currentSpeed;
+            if (fluxMotionActive && currentFluxAmount>0.000001f)
+                readSpeed=juce::jlimit(-1.0f,2.0f,readSpeed*fluxPitchRatio);
+            double tapeLag=static_cast<double>(writePosition)-readPosition;
+            if (tapeLag<0.0) tapeLag+=tapeBufferSize;
+            nextReadLag=tc::nextLag(tapeLag,readSpeed,validTapeSamples,classicTapeCapacity);
+            tapeSpeed=static_cast<float>(1.0+tapeLag-nextReadLag);
+            currentTapeSpeedGain=tc::smoothStationaryGain(tapeSpeed,currentTapeSpeedGain,speedSmoothingAmount);
+        }
+        else currentTapeSpeedGain=1.0f;
         for (int channel = 0; channel < inputChannels; ++channel)
         {
             const auto input = buffer.getSample (channel, sample);
@@ -897,12 +1013,37 @@ void SimulantTransport::processBlock (juce::AudioBuffer<float>& buffer,
             if (currentPitchCurveMix > 0.000001f
                 && motionState != MotionState::fullSpeed)
             {
-                const auto tape = readTapeSample (channel);
+                // Do not emit a stationary non-zero sample as DC; signed
+                // reverse remains audible on the other side of zero.
+                const auto tape = readTapeSample(channel)*currentTapeSpeedGain;
                 const auto pitchOutput = motionState == MotionState::reentering
                                              ? tape * (1.0f - reentryMix)
                                                    + input * reentryMix
                                              : tape;
                 wetOutput += (pitchOutput - wetOutput) * currentPitchCurveMix;
+            }
+
+            if (renderPerformance)
+            {
+                const auto alternate=performance.render(channel,input,[this,channel](double lag)
+                { return readTapeLag(channel,lag); });
+                const auto baseline=stopMode==sp::classic?wetOutput:input;
+                // Use the original Classic renderer at unity; rhythmic modes
+                // re-align to the dry timeline as their stop comes to an end.
+                wetOutput=baseline+(alternate-baseline)*performance.blend();
+            }
+            else if (stopMode!=sp::classic)
+                wetOutput=input;
+
+            if (channel<2)
+            {
+                const auto ch=static_cast<std::size_t>(channel);
+                if (modeFadeRemaining>0)
+                {
+                    const auto t=1.0f-static_cast<float>(modeFadeRemaining)/static_cast<float>(modeFadeTotal);
+                    wetOutput=modeFadeFrom[ch]+(wetOutput-modeFadeFrom[ch])*t;
+                }
+                lastPitchOutput[ch]=wetOutput;
             }
 
             if (currentDriveAmount > 0.000001f)
@@ -943,6 +1084,20 @@ void SimulantTransport::processBlock (juce::AudioBuffer<float>& buffer,
             buffer.setSample (channel, sample, output);
         }
 
+        if (renderPerformance) performance.advance();
+        const float achievedSpeed=renderPerformance && performance.blend()>=.5f
+            ? performance.effectiveSpeed() : (stopMode==sp::classic && tapeActive ? tapeSpeed : 1.0f);
+        lastEffectiveSpeed=achievedSpeed;
+        const bool timedTrace=motionState==MotionState::slowing || motionState==MotionState::speeding;
+        const bool manualTrace=manualActive && motionState==MotionState::fullSpeed;
+        if (captureWaveform && manualTrace && !manualTraceActive)
+            resetWaveformTrace(achievedSpeed,manualDepth);
+        manualTraceActive=manualTrace;
+        if (captureWaveform && (timedTrace || manualTrace))
+            recordWaveformTrace(achievedSpeed,timedTrace?transitionPositionNow:manualDepth);
+        if (modeFadeRemaining>0) --modeFadeRemaining;
+        performanceFreePpq+=ppqStep;
+        performanceFreeSamples+=1.0;
         characterWritePosition = (characterWritePosition + 1) % characterBufferSize;
 
         wowPhase += juce::MathConstants<double>::twoPi * 0.33 / currentSampleRate;
@@ -952,29 +1107,12 @@ void SimulantTransport::processBlock (juce::AudioBuffer<float>& buffer,
         if (flutterPhase >= juce::MathConstants<double>::twoPi)
             flutterPhase -= juce::MathConstants<double>::twoPi;
 
-        if (currentPitchCurveMix > 0.000001f
-            && motionState != MotionState::fullSpeed)
+        if (tapeActive)
         {
-            auto readSpeed = currentSpeed;
-            if (fluxMotionActive && currentFluxAmount > 0.000001f)
-                readSpeed = juce::jlimit(-1.0f,2.0f,readSpeed*fluxPitchRatio);
-
-            double lag=static_cast<double>(writePosition)-readPosition;
-            if(lag<0.0) lag+=tapeBufferSize;
-            const auto next=tc::nextLag(lag,readSpeed,validTapeSamples,tapeBufferSize);
-            const auto effectiveSpeed=static_cast<float>(1.0+lag-next);
-            if(captureWaveform && fluxMotionActive)
-                recordWaveformTrace(1.0f+(effectiveSpeed-1.0f)*currentPitchCurveMix,transitionPositionNow);
             // Position relative to the next sample that will be written.
-            readPosition=static_cast<double>(writePosition)+1.0-next;
+            readPosition=static_cast<double>(writePosition)+1.0-nextReadLag;
             if(readPosition<0.0) readPosition+=tapeBufferSize;
             if(readPosition>=tapeBufferSize) readPosition-=tapeBufferSize;
-        }
-        else if (captureWaveform
-                 && (motionState == MotionState::slowing
-                     || motionState == MotionState::speeding))
-        {
-            recordWaveformTrace (1.0f, transitionPositionNow);
         }
 
         writePosition = (writePosition + 1) % tapeBufferSize;
@@ -989,12 +1127,26 @@ void SimulantTransport::processBlock (juce::AudioBuffer<float>& buffer,
             freeSequencerSamplePosition += 1.0;
     }
 
+    // Publish the actual smoothed manual sweep once per block, without
+    // altering the automatic travel state or its direction.
+    manualVisualPosition.store (juce::jlimit (0.0f, 1.0f, 1.0f - manualSpeedSmooth),
+                                std::memory_order_relaxed);
     previousHostPlaying = hostPlaying;
 }
 
 juce::AudioProcessorValueTreeState& SimulantTransport::getValueTreeState() noexcept
 {
     return parameters;
+}
+
+SimulantTransport::TravelDisplay SimulantTransport::getTravelDisplay() const noexcept
+{
+    const auto manual = manualVisualPosition.load (std::memory_order_relaxed);
+    // The single display marker follows manual travel until it returns to
+    // neutral. Timed travel remains independent and becomes visible again.
+    if (manual > 0.00001f)
+        return { manual, true };
+    return { getVisualPosition(), false };
 }
 
 float SimulantTransport::getVisualPosition() const noexcept
@@ -1040,6 +1192,10 @@ void SimulantTransport::refreshManualGateAfterStateLoad() noexcept
 
 void SimulantTransport::normaliseManualGateForSave(juce::ValueTree& state) const
 {
+    if (parameters.getRawParameterValue("transport_holdToggle")->load()<.5f)
+        for (int i=0;i<state.getNumChildren();++i)
+            if (state.getChild(i).getProperty("id").toString()=="transport_loopHold")
+                state.getChild(i).setProperty("value",0.0f,nullptr);
     // Save the effective manual state, not a suppressed raw latch. This edits
     // only the copied state, never the live parameter or audio-thread state.
     if (manualGate.manualEngaged(true))
@@ -1092,9 +1248,6 @@ void SimulantTransport::setWaveformDisplayEnabled (bool enabled) noexcept
         for (auto& sample : waveformSamples)
             sample.store (enabled && position <= 0.0001f ? 1.0f : tc::missingTrace,
                           std::memory_order_relaxed);
-
-        if (enabled && position > 0.0001f)
-            recordWaveformTrace (1.0f - position, position);
     }
 }
 
@@ -1120,6 +1273,16 @@ void SimulantTransport::idle(const juce::AudioBuffer<float>& buffer, int start, 
     if (wasActive)
     {
         wasActive = false;
+        performance.reset();
+        modeFadeRemaining=0;
+        lastStopMode=juce::roundToInt(performanceMode->load());
+        manualSpeedSmooth=previousManualTarget=manualPitchSmooth=1.0f;
+        performanceShapeSmooth=0.0f;
+        manualDirection=0; performanceFreeSamples=0.0;
+        performanceFreePpq=0.0;
+        lastEffectiveSpeed=1.0f;
+        currentTapeSpeedGain=1.0f;
+        manualTraceActive=false;
         motionState = MotionState::fullSpeed;
         currentSpeed = 1.0f;
         previousEngage = false;
@@ -1129,6 +1292,7 @@ void SimulantTransport::idle(const juce::AudioBuffer<float>& buffer, int start, 
         sequencerGateActive.store(false, std::memory_order_relaxed);
         currentSequencerStep.store(-1, std::memory_order_relaxed);
         visualPosition.store(0.0f, std::memory_order_relaxed);
+        manualVisualPosition.store(0.0f, std::memory_order_relaxed);
         motionDirection.store(MotionDirection::inactive, std::memory_order_relaxed);
         currentEnvelopeFilterAmount = 0.0f;
         currentEnvelopeVolumeGain = 1.0f;
@@ -1148,6 +1312,13 @@ void SimulantTransport::idle(const juce::AudioBuffer<float>& buffer, int start, 
             tapeBuffer[static_cast<size_t>(ch)][static_cast<size_t>(writePosition)] = value;
             characterBuffer[static_cast<size_t>(ch)][static_cast<size_t>(characterWritePosition)] = value;
             envelopeFilterStates[static_cast<size_t>(ch)] = value;
+        }
+        if (channels>0)
+        {
+            const auto left=buffer.getSample(0,sample);
+            const float right=channels>1?buffer.getSample(1,sample):left;
+            performance.record(left,right);
+            lastPitchOutput={left,right};
         }
         if(validTapeSamples<tapeBufferSize) ++validTapeSamples;
         writePosition = (writePosition + 1) % tapeBufferSize;

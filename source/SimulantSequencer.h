@@ -76,13 +76,19 @@ enum class Waveform
     pulse75Double
 };
 
+// Switches and enumerated selectors may use the mirrored magnitude response.
+// Automatic detects JUCE bool/choice parameters; explicit overrides support
+// float-backed radios and rotary choices without changing any parameter IDs.
+enum class TargetResponse { automatic, continuous, mirrored };
+
 struct TargetInfo
 {
     const char* parameterId;
     const char* displayName;
+    TargetResponse response = TargetResponse::automatic;
 };
 
-inline constexpr std::array<TargetInfo, 33 + simulantfx::tape::count + simulantfx::vinyl::count + simulantfx::vhs::count + simulantfx::motion::count + simulantfx::wear::count + simulantfx::noise::count + simulantfx::digital::count + simulantfx::tone::count + simulantfx::dynamics::count + simulantfx::creative::count + simulantfx::space::count + simulantfx::echo::count> targets
+inline constexpr std::array<TargetInfo, 38 + simulantfx::tape::count + simulantfx::vinyl::count + simulantfx::vhs::count + simulantfx::motion::count + simulantfx::wear::count + simulantfx::noise::count + simulantfx::digital::count + simulantfx::tone::count + simulantfx::dynamics::count + simulantfx::creative::count + simulantfx::space::count + simulantfx::echo::count> targets
 {{
     { "mix", "Dry / Wet" },
     { "output", "Output" },
@@ -116,7 +122,7 @@ inline constexpr std::array<TargetInfo, 33 + simulantfx::tape::count + simulantf
     { simulantfx::tape::parameters[simulantfx::tape::noiseReduction].id, "Tape Noise Reduction" },
     { simulantfx::tape::parameters[simulantfx::tape::output].id, "Tape Gain" },
     { simulantfx::tape::parameters[simulantfx::tape::blend].id, "Tape Blend" },
-    { simulantfx::vinyl::parameters[simulantfx::vinyl::rpm].id, "Vinyl RPM" },
+    { simulantfx::vinyl::parameters[simulantfx::vinyl::rpm].id, "Vinyl RPM", TargetResponse::mirrored },
     { simulantfx::vinyl::parameters[simulantfx::vinyl::drive].id, "Vinyl Drive" },
     { simulantfx::vinyl::parameters[simulantfx::vinyl::stylus].id, "Vinyl Stylus" },
     { simulantfx::vinyl::parameters[simulantfx::vinyl::groove].id, "Vinyl Groove" },
@@ -130,8 +136,8 @@ inline constexpr std::array<TargetInfo, 33 + simulantfx::tape::count + simulantf
     { simulantfx::vinyl::parameters[simulantfx::vinyl::width].id, "Vinyl Width" },
     { simulantfx::vinyl::parameters[simulantfx::vinyl::output].id, "Vinyl Gain" },
     { simulantfx::vinyl::parameters[simulantfx::vinyl::blend].id, "Vinyl Blend" },
-    { simulantfx::vhs::parameters[simulantfx::vhs::mode].id, "VHS Mode" },
-    { simulantfx::vhs::parameters[simulantfx::vhs::speed].id, "VHS Speed" },
+    { simulantfx::vhs::parameters[simulantfx::vhs::mode].id, "VHS Mode", TargetResponse::mirrored },
+    { simulantfx::vhs::parameters[simulantfx::vhs::speed].id, "VHS Speed", TargetResponse::mirrored },
     { simulantfx::vhs::parameters[simulantfx::vhs::drive].id, "VHS Drive" },
     { simulantfx::vhs::parameters[simulantfx::vhs::bandwidth].id, "VHS Bandwidth" },
     { simulantfx::vhs::parameters[simulantfx::vhs::tracking].id, "VHS Tracking" },
@@ -140,7 +146,7 @@ inline constexpr std::array<TargetInfo, 33 + simulantfx::tape::count + simulantf
     { simulantfx::vhs::parameters[simulantfx::vhs::hiss].id, "VHS Hiss" },
     { simulantfx::vhs::parameters[simulantfx::vhs::dropout].id, "VHS Dropout" },
     { simulantfx::vhs::parameters[simulantfx::vhs::compression].id, "VHS Compression" },
-    { simulantfx::vhs::parameters[simulantfx::vhs::field].id, "VHS Field Rate" },
+    { simulantfx::vhs::parameters[simulantfx::vhs::field].id, "VHS Field Rate", TargetResponse::mirrored },
     { simulantfx::vhs::parameters[simulantfx::vhs::width].id, "VHS Width" },
     { simulantfx::vhs::parameters[simulantfx::vhs::output].id, "VHS Gain" },
     { simulantfx::vhs::parameters[simulantfx::vhs::blend].id, "VHS Blend" },
@@ -251,7 +257,7 @@ inline constexpr std::array<TargetInfo, 33 + simulantfx::tape::count + simulantf
     { simulantfx::space::parameters[simulantfx::space::output].id, "Space Gain" },
     { simulantfx::space::parameters[simulantfx::space::blend].id, "Space Blend" },
     { simulantfx::echo::parameters[simulantfx::echo::time].id, "Echo Time" },
-    { simulantfx::echo::parameters[simulantfx::echo::heads].id, "Echo Heads" },
+    { simulantfx::echo::parameters[simulantfx::echo::heads].id, "Echo Heads", TargetResponse::mirrored },
     { simulantfx::echo::parameters[simulantfx::echo::spacing].id, "Echo Head Spacing" },
     { simulantfx::echo::parameters[simulantfx::echo::feedback].id, "Echo Feedback" },
     { simulantfx::echo::parameters[simulantfx::echo::drive].id, "Echo Drive" },
@@ -286,14 +292,14 @@ inline constexpr std::array<TargetInfo, 33 + simulantfx::tape::count + simulantf
     { simulantfx::space::parameters[simulantfx::space::early].id, "Space Early Reflections" },
     { simulantfx::echo::parameters[simulantfx::echo::profile].id, "Echo Profile" },
     { simulantfx::echo::parameters[simulantfx::echo::smear].id, "Echo Smear" },
-    { simulantfx::creative::parameters[simulantfx::creative::timing].id, "Playback Sync" },
+    { simulantfx::creative::parameters[simulantfx::creative::timing].id, "Playback Sync", TargetResponse::mirrored },
     { simulantfx::creative::parameters[simulantfx::creative::division].id, "Playback Division" },
     { simulantfx::creative::parameters[simulantfx::creative::pitch].id, "Playback Pitch" },
-    { simulantfx::echo::parameters[simulantfx::echo::sync].id, "Echo Sync" },
+    { simulantfx::echo::parameters[simulantfx::echo::sync].id, "Echo Sync", TargetResponse::mirrored },
     { simulantfx::echo::parameters[simulantfx::echo::division].id, "Echo Division" },
-    { "transport_pitchAmount", "Transport Pitch Amount" },
+    { "transport_pitchAmount", "Transport Speed Amount" },
     { simulantfx::creative::parameters[simulantfx::creative::quantise].id, "Playback Quantise" },
-    { simulantfx::creative::parameters[simulantfx::creative::direction].id, "Playback Direction" },
+    { simulantfx::creative::parameters[simulantfx::creative::direction].id, "Playback Direction", TargetResponse::mirrored },
     { simulantfx::creative::parameters[simulantfx::creative::scatter].id, "Playback Scatter" },
     { simulantfx::creative::parameters[simulantfx::creative::spread].id, "Playback Spread" },
     { "sequencerAttack_b2", "S2 Att" },
@@ -309,7 +315,12 @@ inline constexpr std::array<TargetInfo, 33 + simulantfx::tape::count + simulantf
     { "sequencerStart_b3", "S3 Start" },
     { "sequencerEnd_b3", "S3 End" },
     { "sequencerGateAttack", "Gate Att" },
-    { "sequencerGateRelease", "Gate Rel" }
+    { "sequencerGateRelease", "Gate Rel" },
+    { "transport_manualSpeed", "TapeStop Position" },
+    { "transport_performanceShape", "TapeStop Shape" },
+    { "transport_slice", "TapeStop Slice Division", TargetResponse::continuous },
+    { "transport_sliceMs", "TapeStop Slice Time" },
+    { "transport_loopHold", "TapeStop Freeze", TargetResponse::mirrored }
 }};
 
 inline constexpr int tapeFirstTargetChoice = 19;
@@ -428,10 +439,10 @@ inline constexpr int transportPitchAmountTargetChoice = 208;
 static_assert(creativeTargetChoice(simulantfx::creative::quantise) == 209);
 inline constexpr int legacyTargetCount = creativeTargetChoice(simulantfx::creative::spread);
 static_assert(legacyTargetCount == 212);
-static_assert(legacyTargetCount + 14 == static_cast<int>(targets.size()));
+static_assert(legacyTargetCount + 19 == static_cast<int>(targets.size()));
 inline constexpr int transportTargetChoice(int index) noexcept
 {
-    return index < 8 ? 11 + index : transportPitchAmountTargetChoice;
+    return index < 8 ? 11 + index : index == 8 ? transportPitchAmountTargetChoice : legacyTargetCount + 6 + index;
 }
 inline constexpr int mixTargetChoice = 1;
 inline constexpr int outputTargetChoice = 2;
@@ -633,14 +644,37 @@ inline float modulatedNormalised(float base, const ModulationSample& sample) noe
     const float amount = juce::jlimit(0.0f, 1.0f, 2.0f * canonical - 1.0f);
     return sample.negative ? base - amount * base : base + amount * (1.0f - base);
 }
+// Both unipolar polarities store magnitude in canonical [0.5, 1].
+// Bipolar stores signed values in [0, 1]. Select a discrete state from
+// the shaped step FIRST, then apply the individual target depth to that
+// state, never to the raw step magnitude before its threshold.
+inline float mirroredSelectorNormalised(float base, const ModulationSample& sample,
+                                        int choiceCount) noexcept
+{
+    if (choiceCount < 2) return base;
+    const float signedValue=2.0f*juce::jlimit(0.0f,1.0f,sample.canonical)-1.0f;
+    const float magnitude=sample.bipolar?std::abs(signedValue):juce::jlimit(0.0f,1.0f,signedValue);
+    const float depth=juce::jlimit(0.0f,1.0f,sample.depth);
+    if (depth <= 0.0f) return base;
+    // A binary switch has no partial state. Below half depth retain the
+    // saved state; at half depth or greater use the visible +/-50% crossing.
+    if (choiceCount == 2)
+        return depth >= 0.5f ? (magnitude >= 0.5f ? 1.0f : 0.0f) : base;
+    const float intervals=static_cast<float>(choiceCount-1);
+    const float selected=std::round(magnitude*intervals)/intervals;
+    // For a radio group, depth limits movement from its saved choice toward
+    // the already selected option; snap the result to a legal choice.
+    return std::round((base+(selected-base)*depth)*intervals)/intervals;
+}
 inline float combineModulation(float base, const std::array<ModulationFrame, bankCount>& frames,
-                               int target) noexcept
+                               int target, int selectorChoiceCount = 0) noexcept
 {
     for (const auto& frame : frames)
     {
         const auto& sample = frame[static_cast<size_t>(target)];
         if (sample.assigned)
-            return juce::jlimit(0.0f, 1.0f, modulatedNormalised(base, sample));
+            return juce::jlimit(0.0f, 1.0f, selectorChoiceCount > 0
+                ? mirroredSelectorNormalised(base, sample, selectorChoiceCount) : modulatedNormalised(base, sample));
     }
     return juce::jlimit(0.0f, 1.0f, base);
 }

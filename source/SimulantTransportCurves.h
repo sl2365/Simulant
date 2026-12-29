@@ -14,6 +14,29 @@ inline float limit(float v, float lo, float hi, float fallback) noexcept
 {
     return std::clamp(std::isfinite(v) ? v : fallback, lo, hi);
 }
+// Bipolar travel shaping preserves all envelope points, endpoints and timing.
+// Negative is an earlier/sharper stop; positive is later/more gradual.
+inline float shapedDepth(float depth, float shape) noexcept
+{
+    const float x=limit(depth,0.0f,1.0f,0.0f);
+    const float c=limit(shape,-1.0f,1.0f,0.0f);
+    if (c==0.0f || x==0.0f || x==1.0f) return x;
+    const float ratio=1.0f+8.0f*std::abs(c);
+    return c<0.0f ? (x*ratio)/(x*ratio+1.0f-x)
+                  : x/(x+(1.0f-x)*ratio);
+}
+// The rational warp is exactly inverted by changing the sign of SHAPE.
+// Map stored travel to displayed travel, and mouse travel back to storage.
+inline float displayedDepth(float storedDepth,float shape) noexcept
+{
+    return shapedDepth(storedDepth,-shape);
+}
+inline float smoothStationaryGain(float speed,float previous,float smoothing) noexcept
+{
+    const float target=std::min(1.0f,std::abs(speed)/.025f);
+    const float gain=previous+(target-previous)*smoothing;
+    return target==0.0f && gain<.00001f ? 0.0f : gain;
+}
 // Y is attenuation for filter/volume; pitch is signed speed, encoded on a
 // shared normalised graph: top=2x, 1/3=1x, 2/3=0x, bottom=-1x.
 inline float defaultX(int i) noexcept { return i < defaultPoints ? float(i+1)/float(defaultPoints+1) : -1.0f; }
@@ -29,6 +52,19 @@ inline float applyPitchAmount(float speed, float amount) noexcept
     return amount >= 1.0f ? speed : 1.0f + (speed - 1.0f) * amount;
 }
 inline float pitchY(float speed) noexcept { return (2.0f-speed)/3.0f; }
+// SPD AMT is an affine scale around unity; inverse editing is possible except
+// at zero amount, where every displayed Y coincides and stored Y is retained.
+inline float displayedPitchY(float storedY,float amount) noexcept
+{
+    return pitchY(applyPitchAmount(pitchSpeed(storedY),limit(amount,0.0f,1.0f,1.0f)));
+}
+inline float storedPitchY(float displayedY,float amount,float fallback) noexcept
+{
+    const float a=limit(amount,0.0f,1.0f,1.0f);
+    if (a<=0.0f) return limit(fallback,0.0f,1.0f,1.0f/3.0f);
+    return limit(pitchY(1.0f+(pitchSpeed(displayedY)-1.0f)/a),0.0f,1.0f,fallback);
+}
+
 struct Point { float x=0, y=0, shape=0; int slot=-1; };
 struct Curve
 {
@@ -57,6 +93,12 @@ struct Curve
         return endSlot;
     }
 };
+// Amount scales deviation around unity; shape changes travel, not the
+// stored points. The same mapping drives the editor's requested-speed preview.
+inline float requestedSpeed(const Curve& curve,float travel,float shape,float amount) noexcept
+{
+    return applyPitchAmount(pitchSpeed(curve.evaluate(shapedDepth(travel,shape))),limit(amount,0.0f,1.0f,1.0f));
+}
 inline Curve makeCurve(int target,const std::array<float,slots>& xs,const std::array<float,slots>& ys,const std::array<float,slots>& shapes) noexcept
 {
     Curve result;
