@@ -1,3 +1,15 @@
+## v1.36.8 — TapeStop envelope point readouts (2026-12-30)
+
+- Show the bottom-centre SPEED, FILTER and VOLUME value only when hovering or dragging a plotted point, with STOP/START identification. Highlight the hovered point and keep the existing BEND feedback when scrolling. Empty graph space no longer displays interpolated values.
+- Preserve envelope editing, axis labels, DSP, parameters and preset compatibility.
+
+## v1.36.7 — TapeStop Filter and Volume envelope improvements (2026-12-30)
+
+- Show and edit the non-destructively SHAPE- and amount-scaled FILTER and VOLUME curves, retaining stored points and all existing gestures. Zero amount displays a neutral flat line and preserves stored vertical coordinates during dragging.
+- Add percentage, nominal filter cutoff and gain/dB graph labels and hover/drag readouts. Preserve independent envelope enables and existing 5 ms smoothing.
+- Add 6/12/24 dB-per-octave filter SLOPE radio options to TapeStop settings, with smoothed transitions, preset/host recall, automation and MIDI Learn. Default 6 retains the original filter response and missing fields in older presets use INIT.
+- Retain all existing host parameter and sequencer target IDs, routing, and the three README screenshot references.
+
 ## v1.36.6 — Routing connector alignment and tooltips (2026-12-29)
 
 - Move the Serial MAIN return to the right of FX3. Centre the Parallel return rails in the 14 px gaps, using equal 7 px clearance beyond OUT 3.

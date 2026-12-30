@@ -131,7 +131,8 @@ private:
     bool showingPerformance=false;
     ResetSlider manualSpeedSlider, performanceShapeSlider;
     TargetLabel manualSpeedLabel, performanceShapeLabel, performanceSliceLabel, freezeTargetLabel;
-    juce::Label performanceModeLabel;
+    juce::Label performanceModeLabel, filterSlopeLabel;
+    std::array<dca::compactRadio::LedLabelToggle,3> filterSlopeOptions;
     std::array<dca::compactRadio::LedLabelToggle,3> performanceModeOptions;
     ResetSlider performanceSliceDivision, performanceSliceTime;
     juce::ToggleButton manualLockButton, loopHoldButton;

@@ -541,12 +541,13 @@ public:
                             std::function<std::optional<float>(const juce::String&)> saved)
         :processor(owner),savedValue(std::move(saved))
     {
-        speedAmount=state.getParameter(pitchAmountParameterId);
+        const char* amountIds[]{pitchAmountParameterId,filterAmountParameterId,volumeAmountParameterId};
         travelShape=state.getParameter("transport_performanceShape");
         const char* enabledIds[]{pitchCurveEnabledParameterId,filterCurveEnabledParameterId,volumeCurveEnabledParameterId};
         for(int target=0;target<3;++target)
         {
             enabled[target]=state.getParameter(enabledIds[target]);
+            curveAmounts[target]=state.getParameter(amountIds[target]);
             for(int direction=0;direction<2;++direction)
                 for(int point=0;point<tc::slots;++point)
                 {
@@ -560,7 +561,7 @@ public:
                 }
         }
         setName("ENVELOPE");
-        setTooltip("Left STOP, right START. Middle-click: default point; double-click a point: saved position, empty space: add. Alt-click: remove; scroll over a segment to bend (zero detent); Shift-scroll chooses START; Shift-double-click resets bend. Shift-middle-click selects START if points overlap.");
+        setTooltip(gestureHelp());
         setMouseCursor(juce::MouseCursor::NormalCursor);
         startTimerHz(30);
     }
@@ -573,6 +574,8 @@ public:
     void mouseExit(const juce::MouseEvent&) override
     {
         wheelView=-1;
+        graphHovered=false;
+        setTooltip(gestureHelp());
         setMouseCursor(juce::MouseCursor::NormalCursor);
         repaint();
     }
@@ -592,11 +595,26 @@ public:
             g.drawText("0%",axis.withY(juce::roundToInt(graph.getY()+graph.getHeight()*2.0f/3.0f)-9).withHeight(9),juce::Justification::centredLeft,false);
             g.drawText("-100%",axis.withY(axis.getBottom()-10).withHeight(9),juce::Justification::centredLeft,false);
         }
+        else
+        {
+            g.setFont(juce::FontOptions(8.5f,juce::Font::bold));
+            g.setColour(templateTheme::ink(getLookAndFeel(),juce::Colour(0xff8d949e)));
+            const auto axis=graph.toNearestInt().reduced(2,0);
+            for(int i=0;i<=4;++i)
+            {
+                const float y=float(i)*.25f;
+                const int row=juce::jlimit(axis.getY(),axis.getBottom()-9,
+                    juce::roundToInt(graph.getY()+graph.getHeight()*y)-9);
+                g.drawText(valueReadout(y),axis.withY(row).withHeight(9),
+                           juce::Justification::centredLeft,false);
+            }
+        }
         const float alpha=isEnabledView(view)?1.0f:.42f;
         const auto amount=displayAmount();
         const auto shape=displayShape();
         const bool wheelFeedback=activePoint<0 && wheelView==view && wheelSlot>=0
             && juce::Time::getMillisecondCounter()-lastWheelAt<850u;
+        const auto hovered=hoveredPoint();
         for(int direction=1;direction>=0;--direction)
         {
             const auto c=curve(view,direction);const auto colour=curveColour(view,direction);
@@ -625,7 +643,8 @@ public:
             {
                 const auto& point=c.points[static_cast<std::size_t>(i)];
                 const bool active=(activeDirection==direction&&activePoint==point.slot)
-                    || (wheelFeedback&&wheelDirection==direction&&wheelSlot==point.slot);
+                    || (wheelFeedback&&wheelDirection==direction&&wheelSlot==point.slot)
+                    || (activePoint<0&&!wheelFeedback&&hovered.direction==direction&&hovered.slot==point.slot);
                 const float size=active?8.0f:6.0f;
                 const auto handle=juce::Rectangle<float>(size,size).withCentre(displayPosition(point,graph,shape,amount));
                 g.setColour(active?templateTheme::ink(getLookAndFeel(), juce::Colour(0xffffff72)):colour.withAlpha(alpha));
@@ -644,8 +663,15 @@ public:
         {
             const auto& p=wheelFeedback?controls[view][wheelDirection][wheelSlot]:controls[view][activeDirection][activePoint];
             const float val=wheelFeedback?read(p.shape,0):read(p.y,0);
-            const auto text=wheelFeedback?juce::String("BEND ")+juce::String(juce::roundToInt(val*100))+"%":juce::String(view==0?"SPEED ":"AMOUNT ")+juce::String(juce::roundToInt((view==0?tc::pitchSpeed(tc::displayedPitchY(val,amount)):val)*100))+"%";
+            const auto text=wheelFeedback?juce::String("BEND ")+juce::String(juce::roundToInt(val*100))+"%":pointReadout(activeDirection,val,amount);
             g.setColour(templateTheme::ink(getLookAndFeel(), juce::Colour(0xffd7ffe0)));g.drawText(text,graph.toNearestInt().reduced(5,3),juce::Justification::centredBottom,false);
+        }
+        else if(hovered.slot>=0)
+        {
+            const auto& point=controls[view][hovered.direction][hovered.slot];
+            g.setColour(templateTheme::ink(getLookAndFeel(),juce::Colour(0xffd7ffe0)));
+            g.drawText(pointReadout(hovered.direction,read(point.y,0.0f),amount),
+                       graph.toNearestInt().reduced(5,3),juce::Justification::centredBottom,false);
         }
         if(view == 0 && processor.isWaveformDisplayEnabled())
         {
@@ -718,10 +744,10 @@ public:
         auto& p=controls[view][activeDirection][activePoint];
         const auto dragged=event.position+pointDragOffset;
         change(p.x,storedXAt(dragged));
-        if(view!=0 || displayAmount()>0.0f)change(p.y,storedYAt(dragged,read(p.y,1.0f/3.0f)));
+        if(displayAmount()>0.0f)change(p.y,storedYAt(dragged,read(p.y,1.0f/3.0f)));
         repaint();
     }
-    void mouseUp(const juce::MouseEvent&) override {endGestures();repaint();}
+    void mouseUp(const juce::MouseEvent& event) override {endGestures();updateEnvelopeCursor(event);}
     void mouseWheelMove(const juce::MouseEvent& event,const juce::MouseWheelDetails& wheel) override
     {
         if(!graphBounds().contains(event.position) || activePoint>=0 || wheel.isInertial
@@ -752,8 +778,8 @@ public:
                 const auto amount=displayAmount();
                 const auto stopY=curve(view,0).evaluate(x);
                 const auto startY=curve(view,1).evaluate(x);
-                const auto sy=amount>=1.0f?stopY:tc::displayedPitchY(stopY,amount);
-                const auto ay=amount>=1.0f?startY:tc::displayedPitchY(startY,amount);
+                const auto sy=tc::displayedEnvelopeY(view,stopY,amount);
+                const auto ay=tc::displayedEnvelopeY(view,startY,amount);
                 direction=std::abs(y-ay)<std::abs(y-sy)?1:0;
             }
             const auto point=direction==0?stopPoint:startPoint;
@@ -807,7 +833,10 @@ private:
     struct Parameters{juce::RangedAudioParameter* x=nullptr;juce::RangedAudioParameter* y=nullptr;juce::RangedAudioParameter* shape=nullptr;};
     std::array<std::array<std::array<Parameters,tc::slots>,2>,3> controls{};
     std::array<juce::RangedAudioParameter*,3> enabled{};
-    juce::RangedAudioParameter* speedAmount=nullptr;
+    std::array<juce::RangedAudioParameter*,3> curveAmounts{};
+    bool graphHovered=false;
+    bool hoverPreferStart=false;
+    juce::Point<float> hoverPosition{};
     juce::RangedAudioParameter* travelShape=nullptr;
     SimulantTransport& processor;
     std::function<std::optional<float>(const juce::String&)> savedValue;
@@ -818,12 +847,28 @@ private:
     bool wheelPreferStart=false;
     EnvelopeBendDetent bendDetent;
     juce::Point<float> pointDragOffset{};
-    void timerCallback() override {if(isShowing())repaint();}
+    void timerCallback() override
+    {
+        if(isShowing())
+        {
+            // Amount/shape, preset changes or automation can move the point
+            // even when the cursor is stationary.
+            if(graphHovered&&activePoint<0) updatePointTooltip();
+            repaint();
+        }
+    }
+    static juce::String gestureHelp() { return "Left STOP, right START. Middle-click: default point; double-click a point: saved position, empty space: add. Alt-click: remove; scroll over a segment to bend (zero detent); Shift-scroll chooses START; Shift-double-click resets bend. Shift-middle-click selects START if points overlap."; }
     void updateEnvelopeCursor(const juce::MouseEvent& event)
     {
-        setMouseCursor(graphBounds().contains(event.position)
-                           ? juce::MouseCursor::CrosshairCursor
-                           : juce::MouseCursor::NormalCursor);
+        graphHovered=graphBounds().contains(event.position);
+        hoverPosition=event.position;
+        hoverPreferStart=event.mods.isShiftDown();
+        if(wheelView>=0&&(!graphHovered||hoverPosition.getDistanceFrom(wheelPosition)>=2.0f))
+            wheelView=-1;
+        updatePointTooltip();
+        setMouseCursor(graphHovered ? juce::MouseCursor::CrosshairCursor
+                                    : juce::MouseCursor::NormalCursor);
+        repaint();
     }
     static float read(juce::RangedAudioParameter* p,float fallback) {return p!=nullptr?p->convertFrom0to1(p->getValue()):fallback;}
     static void begin(juce::RangedAudioParameter* p){if(p)p->beginChangeGesture();}
@@ -868,10 +913,49 @@ private:
     float xAt(juce::Point<float> p)const{const auto g=graphBounds();return std::clamp((p.x-g.getX())/g.getWidth(),0.0f,1.0f);}
     float yAt(juce::Point<float> p)const{const auto g=graphBounds();return std::clamp((p.y-g.getY())/g.getHeight(),0.0f,1.0f);}
     float displayShape()const{return read(travelShape,0.0f)*.01f;}
-    float displayAmount()const{return view==0?read(speedAmount,100.0f)*.01f:1.0f;}
-    static juce::Point<float> displayPosition(const tc::Point& p,juce::Rectangle<float> graph,float shape,float amount)
+    float displayAmount()const{return tc::limit(read(curveAmounts[view],100.0f)*.01f,0.0f,1.0f,1.0f);}
+    juce::String valueReadout(float y)const
     {
-        return pointPosition(tc::displayedDepth(p.x,shape),amount>=1.0f?p.y:tc::displayedPitchY(p.y,amount),graph);
+        if(view==0) return juce::String(juce::roundToInt(tc::pitchSpeed(y)*100.0f))+"%";
+        const float openness=1.0f-tc::limit(y,0.0f,1.0f,0.0f);
+        const auto percent=juce::String(juce::roundToInt(openness*100.0f))+"%  ";
+        if(view==1)
+        {
+            const float hz=tc::filterCutoffForAttenuation(y,processor.getEnvelopeSampleRate());
+            return percent+(hz>=1000.0f?juce::String(hz/1000.0f,1)+"kHz":juce::String(juce::roundToInt(hz))+"Hz");
+        }
+        return percent+(openness<=0.0f?juce::String("MUTE"):openness==1.0f?juce::String("0dB"):juce::String(20.0f*std::log10(openness),1)+"dB");
+    }
+    struct HoveredPoint { int direction=-1; int slot=-1; };
+    HoveredPoint hoveredPoint()const
+    {
+        if(!graphHovered||!graphBounds().contains(hoverPosition)) return {};
+        // A small two-dimensional hit area around each visible handle;
+        // never evaluate the curve merely because the mouse shares its X.
+        constexpr float hoverRadius=5.0f;
+        float stopDistance=hoverRadius,startDistance=hoverRadius;
+        const int stop=closest(hoverPosition,0,&stopDistance,hoverRadius);
+        const int start=closest(hoverPosition,1,&startDistance,hoverRadius);
+        if(start>=0&&(stop<0||hoverPreferStart||startDistance<stopDistance)) return {1,start};
+        if(stop>=0) return {0,stop};
+        return {};
+    }
+    juce::String pointReadout(int direction,float storedY,float amount)const
+    {
+        const char* names[]{"SPEED","FILTER","VOLUME"};
+        return juce::String(direction==0?"STOP | ":"START | ")+names[view]+" "
+            +valueReadout(tc::displayedEnvelopeY(view,storedY,amount));
+    }
+    void updatePointTooltip()
+    {
+        const auto hovered=hoveredPoint();
+        if(hovered.slot<0) { setTooltip(gestureHelp()); return; }
+        const auto& point=controls[view][hovered.direction][hovered.slot];
+        setTooltip(pointReadout(hovered.direction,read(point.y,0.0f),displayAmount())+" | "+gestureHelp());
+    }
+    juce::Point<float> displayPosition(const tc::Point& p,juce::Rectangle<float> graph,float shape,float amount)const
+    {
+        return pointPosition(tc::displayedDepth(p.x,shape),tc::displayedEnvelopeY(view,p.y,amount),graph);
     }
     float storedXAt(juce::Point<float> p)const
     {
@@ -879,11 +963,11 @@ private:
     }
     float storedYAt(juce::Point<float> p,float fallback)const
     {
-        return view==0?tc::storedPitchY(yAt(p),displayAmount(),fallback):yAt(p);
+        return tc::storedEnvelopeY(view,yAt(p),displayAmount(),fallback);
     }
-    int closest(juce::Point<float> p,int direction,float* hitDistance=nullptr)const
+    int closest(juce::Point<float> p,int direction,float* hitDistance=nullptr,float radius=10.0f)const
     {
-        const auto c=curve(view,direction);int best=-1;float distance=10.0f;
+        const auto c=curve(view,direction);int best=-1;float distance=radius;
         const auto graph=graphBounds();
         const auto shape=displayShape();
         const auto amount=displayAmount();
@@ -1482,6 +1566,7 @@ SimulantTransportPanel::SimulantTransportPanel (SimulantTransport& p, juce::Look
     manualSpeedLabel.setJustificationType(juce::Justification::centredTop);
     manualSpeedLabel.setInterceptsMouseClicks(true,false);
     configureLabel(performanceModeLabel,"MODE","Select Classic, Loop or Modern playback.");
+    configureLabel(filterSlopeLabel,"SLOPE","FILTER SLOPE: low-pass roll-off in dB per octave.");
     configureLabel(performanceSliceLabel,"SLICE","Set the rhythmic playback duration; drag the heading to a sequencer target box.");
     performanceSliceLabel.parameterId="transport_slice";
     performanceSliceLabel.headingStyle=true;
@@ -1532,6 +1617,34 @@ SimulantTransportPanel::SimulantTransportPanel (SimulantTransport& p, juce::Look
             {
                 const auto value=param->convertTo0to1(static_cast<float>(i));
                 if (param->getValue()!=value)
+                {
+                    param->beginChangeGesture();
+                    param->setValueNotifyingHost(value);
+                    param->endChangeGesture();
+                }
+            }
+            updatePerformanceControls();
+        };
+        addAndMakeVisible(button);
+    }
+    dca::compactRadio::configureHeading(filterSlopeLabel);
+    filterSlopeLabel.setJustificationType(juce::Justification::centred);
+    const std::array<const char*,3> slopeNames{"6 dB","12 dB","24 dB"};
+    for(std::size_t i=0;i<filterSlopeOptions.size();++i)
+    {
+        auto& button=filterSlopeOptions[i];
+        dca::compactRadio::configure(button);
+        button.setLookAndFeel(&sharedKnobLookAndFeel);
+        button.setButtonText(slopeNames[i]);
+        button.setName("FILTER SLOPE");
+        button.setTooltip(juce::String(slopeNames[i])+" per octave.");
+        button.setClickingTogglesState(false);
+        button.getProperties().set("midiLearnId","transport_filterSlope");
+        button.onClick=[this,i]{
+            if(auto* param=processor.getValueTreeState().getParameter("transport_filterSlope"))
+            {
+                const auto value=param->convertTo0to1(static_cast<float>(i));
+                if(param->getValue()!=value)
                 {
                     param->beginChangeGesture();
                     param->setValueNotifyingHost(value);
@@ -1916,6 +2029,7 @@ SimulantTransportPanel::~SimulantTransportPanel()
     manualSpeedSlider.setLookAndFeel(nullptr);
     performanceShapeSlider.setLookAndFeel(nullptr);
     for (auto& button:performanceModeOptions) button.setLookAndFeel(nullptr);
+    for (auto& button:filterSlopeOptions) button.setLookAndFeel(nullptr);
     if (sliceDragActive) performanceSliceAttachment->endGesture();
     performanceSliceDivision.onDragStart=nullptr; performanceSliceDivision.onDragEnd=nullptr;
     performanceSliceDivision.onValueChange=nullptr;
@@ -2146,6 +2260,13 @@ void SimulantTransportPanel::updatePerformanceControls()
         performanceModeOptions[i].setVisible(showingSetup);
         performanceModeOptions[i].setToggleState(mode==static_cast<int>(i),juce::dontSendNotification);
     }
+    filterSlopeLabel.setVisible(showingSetup);
+    const int slope=juce::roundToInt(processor.getValueTreeState().getRawParameterValue("transport_filterSlope")->load());
+    for(std::size_t i=0;i<filterSlopeOptions.size();++i)
+    {
+        filterSlopeOptions[i].setVisible(showingSetup);
+        filterSlopeOptions[i].setToggleState(slope==static_cast<int>(i),juce::dontSendNotification);
+    }
     const bool rhythmic=mode!=0;
     const bool looping=mode==1;
     const bool sync=loopSyncButton.getToggleState();
@@ -2234,9 +2355,12 @@ void SimulantTransportPanel::resized()
     performanceViewButton.setBounds(performLeft, secondRow, groupRight - performLeft, rowHeight);
     // MODE shares the settings row with the existing three buttons, not the
     // performance bank. Every rotary uses the existing four-column grid.
-    performanceModeLabel.setBounds(2,83,78,13);
+    performanceModeLabel.setBounds(2,83,72,13);
     for (std::size_t row=0;row<performanceModeOptions.size();++row)
-        performanceModeOptions[row].setBounds(4,96+static_cast<int>(row)*18,78,18);
+        performanceModeOptions[row].setBounds(4,96+static_cast<int>(row)*18,70,18);
+    filterSlopeLabel.setBounds(76,83,54,13);
+    for(std::size_t row=0;row<filterSlopeOptions.size();++row)
+        filterSlopeOptions[row].setBounds(78,96+static_cast<int>(row)*18,52,18);
     manualSpeedLabel.setBounds(1,89,62,13);
     manualSpeedSlider.setBounds(2,104,60,48);
     performanceSliceLabel.setBounds(190,89,62,13);
@@ -2268,7 +2392,7 @@ void SimulantTransportPanel::resized()
     timingModeButton.toFront(false);
     envelopeEditor->setTransform(juce::AffineTransform()); envelopeEditor->setBounds(0, 0, 364, 120);
     envelopeEditor->setTransform(juce::AffineTransform::scale(graphScaleX, graphScaleY).translated(260.0f, 42.5f));
-    setupPanel->setBounds(110, 83, 142, 70);
+    setupPanel->setBounds(134, 83, 118, 70);
     // Reset and settings icons share the right edge below the speed bar.
     envelopeResetButton.setBounds(558, 27, 18, 16);
     setupButton.setBounds(578, 27, 18, 16);

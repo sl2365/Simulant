@@ -65,6 +65,41 @@ inline float storedPitchY(float displayedY,float amount,float fallback) noexcept
     return limit(pitchY(1.0f+(pitchSpeed(displayedY)-1.0f)/a),0.0f,1.0f,fallback);
 }
 
+// Filter and volume encode attenuation from neutral (top) to fully
+// attenuated (bottom). The amount control is nondestructive.
+inline float displayedEnvelopeY(int target,float storedY,float amount) noexcept
+{
+    const float a=limit(amount,0.0f,1.0f,1.0f);
+    if (a>=1.0f) return storedY;
+    return target==0 ? displayedPitchY(storedY,a) : storedY*a;
+}
+inline float storedEnvelopeY(int target,float displayedY,float amount,float fallback) noexcept
+{
+    if (target==0) return storedPitchY(displayedY,amount,fallback);
+    const float a=limit(amount,0.0f,1.0f,1.0f);
+    if (a<=0.0f) return limit(fallback,0.0f,1.0f,0.0f);
+    return limit(displayedY/a,0.0f,1.0f,fallback);
+}
+inline float filterCutoffForAttenuation(float attenuation,double sampleRate) noexcept
+{
+    const float openCutoff=(std::min)(20000.0f,static_cast<float>(sampleRate*0.45));
+    return openCutoff*std::pow(120.0f/openCutoff,attenuation);
+}
+// All poles stay warm; a short crossfade between outputs prevents slope
+// switching from introducing discontinuities. The original one-pole path
+// is retained at the default 6 dB/octave.
+inline float filterCascade(float input,std::array<float,4>& states,float coefficient,
+                           float twoPoleWeight,float fourPoleWeight) noexcept
+{
+    for(auto& state:states)
+    {
+        state+=coefficient*(input-state);
+        input=state;
+    }
+    return states[0]+(states[1]-states[0])*twoPoleWeight
+                    +(states[3]-states[0])*fourPoleWeight;
+}
+
 struct Point { float x=0, y=0, shape=0; int slot=-1; };
 struct Curve
 {

@@ -1258,6 +1258,9 @@ SimulantAudioProcessor::createParameterLayout()
         add("attack","Attack",0.1f,500.0f,1.0f,0.3f);
         add("release","Release",1.0f,2000.0f,70.0f,0.3f);
     }
+    // Append rather than inserting among the existing host parameters.
+    combined.add(std::make_unique<APC>(juce::ParameterID("transport_filterSlope",1),
+        "TapeStop Filter Slope",juce::StringArray{"6 dB/oct","12 dB/oct","24 dB/oct"},0));
     return combined;
 }
 

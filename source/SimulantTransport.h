@@ -36,6 +36,7 @@ public:
     TravelDisplay getTravelDisplay() const noexcept;
     float getVisualPosition() const noexcept;
     MotionDirection getMotionDirection() const noexcept;
+    double getEnvelopeSampleRate() const noexcept { return envelopeDisplaySampleRate.load(std::memory_order_relaxed); }
     bool isFullSpeedMuteEnabled() const noexcept;
     bool isButtonDisplayReversed() const noexcept;
     bool isWaveformDisplayEnabled() const noexcept;
@@ -100,6 +101,8 @@ private:
     double currentSampleRate = 48000.0;
     simulantfx::stopPerformance::Engine performance;
     std::atomic<float>* performanceMode=nullptr;
+    std::atomic<float>* filterSlope=nullptr;
+    std::atomic<double> envelopeDisplaySampleRate{48000.0};
     std::atomic<float>* performanceFree=nullptr;
     std::atomic<int> editorPageState{0};
     float manualSpeedSmooth=1.0f;
@@ -122,7 +125,8 @@ private:
     float currentFluxAmount = 0.0f;
     float currentMixAmount = 1.0f;
     float characterSmoothingAmount = 1.0f;
-    std::vector<float> envelopeFilterStates;
+    std::vector<std::array<float,4>> envelopeFilterStates;
+    float filterTwoPoleWeight=0.0f, filterFourPoleWeight=0.0f;
     float currentEnvelopeFilterAmount = 0.0f;
     float currentEnvelopeVolumeGain = 1.0f;
     float currentPitchCurveMix = 1.0f;

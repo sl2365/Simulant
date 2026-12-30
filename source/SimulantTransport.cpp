@@ -70,6 +70,7 @@ SimulantTransport::SimulantTransport(juce::AudioProcessor& owner, juce::AudioPro
 {
     continuousControls = { parameters.getRawParameterValue(muteAtParameterId), parameters.getRawParameterValue(filterAmountParameterId), parameters.getRawParameterValue(volumeAmountParameterId), parameters.getRawParameterValue(driveParameterId), parameters.getRawParameterValue(wowParameterId), parameters.getRawParameterValue(flutterParameterId), parameters.getRawParameterValue(fluxParameterId), parameters.getRawParameterValue(mixParameterId), parameters.getRawParameterValue(pitchAmountParameterId), parameters.getRawParameterValue("transport_manualSpeed"), parameters.getRawParameterValue("transport_performanceShape"), parameters.getRawParameterValue("transport_slice"), parameters.getRawParameterValue("transport_sliceMs"), parameters.getRawParameterValue("transport_loopHold") };
     performanceMode=parameters.getRawParameterValue("transport_stopMode");
+    filterSlope=parameters.getRawParameterValue("transport_filterSlope");
     performanceFree=parameters.getRawParameterValue("transport_loopFree");
     fullSpeedMuteParameterValue = parameters.getRawParameterValue(fullSpeedMuteParameterId);
     reversedValue = parameters.getRawParameterValue("transport_reverseDisplay");
@@ -293,6 +294,7 @@ void SimulantTransport::prepareToPlay (double sampleRate, int channels)
     wasActive = false;
     controlsSupplied = false;
     currentSampleRate = sampleRate > 0.0 ? sampleRate : 48000.0;
+    envelopeDisplaySampleRate.store(currentSampleRate,std::memory_order_relaxed);
     tapeBufferSize = juce::jmax (2, juce::roundToInt (currentSampleRate * sp::maxSliceHistorySeconds) + 2);
     performance.prepare(currentSampleRate);
     lastStopMode=0; modeFadeRemaining=0;
@@ -309,7 +311,10 @@ void SimulantTransport::prepareToPlay (double sampleRate, int channels)
         (static_cast<size_t> (juce::jmax (1, channels)),
          std::vector<float> (static_cast<size_t> (characterBufferSize), 0.0f));
     envelopeFilterStates.assign
-        (static_cast<size_t> (juce::jmax (1, channels)), 0.0f);
+        (static_cast<size_t> (juce::jmax (1, channels)), std::array<float,4>{});
+    const int initialSlope=juce::roundToInt(filterSlope->load());
+    filterTwoPoleWeight=initialSlope==1?1.0f:0.0f;
+    filterFourPoleWeight=initialSlope==2?1.0f:0.0f;
 
     writePosition = 0;
     validTapeSamples = 0;
@@ -670,6 +675,7 @@ void SimulantTransport::processBlock (juce::AudioBuffer<float>& buffer,
     const auto manualTarget=juce::jlimit(0.0f,1.0f,continuousValue(9)*.01f);
     const auto shapeTarget=juce::jlimit(-1.0f,1.0f,continuousValue(10)*.01f);
     const int stopMode=juce::jlimit(0,2,juce::roundToInt(performanceMode->load()));
+    const int slope=juce::jlimit(0,2,juce::roundToInt(filterSlope->load()));
     if (stopMode!=lastStopMode)
     {
         lastStopMode=stopMode;
@@ -896,11 +902,13 @@ void SimulantTransport::processBlock (juce::AudioBuffer<float>& buffer,
                                       - currentEnvelopeVolumeGain)
                                      * envelopeEffectSmoothingAmount;
 
-        const auto openCutoff = juce::jmin (20000.0f,
-                                            static_cast<float> (currentSampleRate * 0.45));
-        const auto filterCutoff = openCutoff
-                                  * std::pow (120.0f / openCutoff,
-                                              currentEnvelopeFilterAmount);
+        const auto targetTwoPole=slope==1?1.0f:0.0f;
+        const auto targetFourPole=slope==2?1.0f:0.0f;
+        filterTwoPoleWeight+=(targetTwoPole-filterTwoPoleWeight)*envelopeEffectSmoothingAmount;
+        filterFourPoleWeight+=(targetFourPole-filterFourPoleWeight)*envelopeEffectSmoothingAmount;
+        if (std::abs(targetTwoPole-filterTwoPoleWeight)<0.000001f) filterTwoPoleWeight=targetTwoPole;
+        if (std::abs(targetFourPole-filterFourPoleWeight)<0.000001f) filterFourPoleWeight=targetFourPole;
+        const auto filterCutoff = tc::filterCutoffForAttenuation(currentEnvelopeFilterAmount,currentSampleRate);
         const auto envelopeFilterCoefficient = 1.0f
                                                - std::exp
                                                  (-juce::MathConstants<float>::twoPi
@@ -1070,12 +1078,11 @@ void SimulantTransport::processBlock (juce::AudioBuffer<float>& buffer,
                                         [static_cast<size_t> (channel)];
             if (currentEnvelopeFilterAmount > 0.000001f)
             {
-                envelopeFilterState += envelopeFilterCoefficient
-                                       * (wetOutput - envelopeFilterState);
-                wetOutput = envelopeFilterState;
+                wetOutput = tc::filterCascade(wetOutput,envelopeFilterState,envelopeFilterCoefficient,
+                                              filterTwoPoleWeight,filterFourPoleWeight);
             }
             else
-                envelopeFilterState = wetOutput;
+                envelopeFilterState.fill(wetOutput);
 
             wetOutput *= currentEnvelopeVolumeGain;
 
@@ -1311,7 +1318,7 @@ void SimulantTransport::idle(const juce::AudioBuffer<float>& buffer, int start, 
             const float value = buffer.getSample(ch, sample);
             tapeBuffer[static_cast<size_t>(ch)][static_cast<size_t>(writePosition)] = value;
             characterBuffer[static_cast<size_t>(ch)][static_cast<size_t>(characterWritePosition)] = value;
-            envelopeFilterStates[static_cast<size_t>(ch)] = value;
+            envelopeFilterStates[static_cast<size_t>(ch)].fill(value);
         }
         if (channels>0)
         {
