@@ -28,7 +28,7 @@ public:
     void processBlock(juce::AudioBuffer<float>&, int blockOffset, const simulantfx::sidechain::Sample* externalGate=nullptr, bool externalFreeze=false);
     static constexpr int continuousControlCount = 14;
     const std::atomic<float>* getContinuousControl(int index) const noexcept { return continuousControls[static_cast<size_t>(index)]; }
-    void setContinuousControls(const std::array<float, continuousControlCount>& values) noexcept { modulatedControls = values; controlsSupplied = true; }
+    void setContinuousControls(const std::array<float, continuousControlCount>& values,const std::array<bool,continuousControlCount>& hard = {}) noexcept { modulatedControls = values; hardControls=hard; controlsSupplied = true; }
     void idle(const juce::AudioBuffer<float>&, int start, int count) noexcept;
     static void addParameters(juce::AudioProcessorValueTreeState::ParameterLayout&);
     juce::AudioProcessorValueTreeState& getValueTreeState() noexcept;
@@ -89,6 +89,7 @@ private:
     bool wasActive = false;
     std::array<std::atomic<float>*, continuousControlCount> continuousControls {};
     std::array<float, continuousControlCount> modulatedControls {};
+    std::array<bool,continuousControlCount> hardControls{};
     bool controlsSupplied = false;
     float continuousValue(int index) const noexcept { return controlsSupplied ? modulatedControls[static_cast<size_t>(index)] : continuousControls[static_cast<size_t>(index)]->load(); }
     std::atomic<float>* reversedValue = nullptr;

@@ -43,9 +43,9 @@ class Engine final
 public:
     void prepare(double rateHz) noexcept { sr=media::rate(rateHz); smooth.prepare(sr); fastPole=media::timePole(sr,2); slowPole=media::timePole(sr,60); rmsPole=media::timePole(sr,20); adaptPole=media::timePole(sr,180); reset(); setControls(defaults(),true); }
     void reset() noexcept { channels={}; }
-    void setControls(Controls c,bool immediate=false) noexcept
+    void setControls(Controls c,bool immediate=false, const std::array<bool,count>& hard = {}) noexcept
     {
-        media::sanitise(c,parameters); if(!immediate && c==smooth.previous) return;
+        media::sanitise(c,parameters); if(!immediate && !std::any_of(hard.begin(),hard.end(),[](bool h){return h;}) && c==smooth.previous) return;
         smooth.previous=c; smooth.target=c;
         const auto& model=profiles[static_cast<std::size_t>(std::lround(c[profile]))];
         // Preserve the neutral arithmetic; derive the effective parameters only on change.
@@ -62,6 +62,7 @@ public:
         smooth.target[detector]=std::clamp(smooth.target[detector]+model.detectorOffset,0.0f,1.0f);
         for(auto i:{ceiling,makeup,output}) smooth.target[i]=media::gain(c[i]);
         if(immediate) smooth.current=smooth.target;
+        else { for(std::size_t i=0;i<hard.size();++i) if(hard[i]) smooth.current[i]=smooth.target[i]; }
     }
     void process(float& left,float& right,bool stereoInput, MeterSample* meter=nullptr, bool externalDetector=false, float sideLeft=0.0f, float sideRight=0.0f) noexcept
     {

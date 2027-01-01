@@ -1,9 +1,31 @@
 #pragma once
+#include "CentreDetent.h"
 #include "CompactRadioStyle.h"
 #include "SimulantTransport.h"
 #include <memory>
 #include <functional>
 #include <optional>
+
+// Simulant-specific SYNC hit area; keep the shared Template radio header unchanged.
+namespace dca::compactRadio
+{
+// Match the separate TAPESTOP green SYNC renderer.
+class TransportSyncLabel final : public juce::TextButton
+{
+public:
+    using juce::TextButton::TextButton;
+    bool hitTest(int x, int y) override
+    {
+        if (!juce::TextButton::hitTest(x, y)) return false;
+        const juce::Font font(juce::FontOptions(10.5f, juce::Font::bold));
+        const int labelWidth = static_cast<int>(std::ceil(juce::GlyphArrangement::getStringWidth(font, getButtonText()))) + 1;
+        const float left = (static_cast<float>(getWidth()) - 8.0f - 6.0f - static_cast<float>(labelWidth)) * 0.5f;
+        const int textX = juce::roundToInt(left + 14.0f);
+        return x >= static_cast<int>(std::floor(left)) && x < textX + labelWidth - 1;
+    }
+};
+
+}
 
 class SimulantTransportPanel final : public juce::Component,
                                                private juce::Timer
@@ -45,7 +67,15 @@ private:
         bool centreDetent=false;
         double snapValue(double attemptedValue, DragMode mode) override
         {
-            if (centreDetent && mode != notDragging && std::abs(attemptedValue)<=1.0) return 0.0;
+            if (centreDetent && (mode != notDragging || wheelGesture))
+            {
+                const auto& range=getNormalisableRange();
+                const auto interaction=wheelGesture?dca::centreDetent::Interaction::wheel
+                    : fineDrag?dca::centreDetent::Interaction::fineDrag:dca::centreDetent::Interaction::drag;
+                attemptedValue=dca::centreDetent::snap(attemptedValue,0.0,
+                    range.convertTo0to1(getValue()),range.convertTo0to1(std::clamp(attemptedValue,range.start,range.end)),
+                    range.convertTo0to1(0.0),interaction);
+            }
             return constrain ? constrain(attemptedValue) : attemptedValue;
         }
         void mouseDown(const juce::MouseEvent& event) override
@@ -54,7 +84,8 @@ private:
             if (middle) { if (reset) reset(true); return; }
             if (normalDragSensitivity > 0) setMouseDragSensitivity(normalDragSensitivity);
             normalDragSensitivity = 0;
-            if (event.mods.isLeftButtonDown() && event.mods.isShiftDown())
+            fineDrag=event.mods.isLeftButtonDown() && event.mods.isShiftDown();
+            if (fineDrag)
             {
                 normalDragSensitivity = getMouseDragSensitivity();
                 setMouseDragSensitivity(normalDragSensitivity * 5);
@@ -80,10 +111,12 @@ private:
                 adjusted.deltaX *= 0.2f;
                 adjusted.deltaY *= 0.2f;
             }
+            wheelGesture=true;
             juce::Slider::mouseWheelMove(event, adjusted);
+            wheelGesture=false;
         }
         void mouseDoubleClick(const juce::MouseEvent& event) override { if (event.mods.isLeftButtonDown() && !event.mods.isMiddleButtonDown() && !event.mods.isRightButtonDown() && reset) reset(false); }
-    private: bool middle = false;
+    private: bool middle = false, wheelGesture=false, fineDrag=false;
         int normalDragSensitivity = 0;
     };
     class TargetLabel final : public juce::Label

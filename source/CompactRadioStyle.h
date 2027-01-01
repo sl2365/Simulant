@@ -64,22 +64,6 @@ public:
     }
 };
 
-// Match the separate TAPESTOP green SYNC renderer.
-class TransportSyncLabel final : public juce::TextButton
-{
-public:
-    using juce::TextButton::TextButton;
-    bool hitTest(int x, int y) override
-    {
-        if (!juce::TextButton::hitTest(x, y)) return false;
-        const juce::Font font(juce::FontOptions(10.5f, juce::Font::bold));
-        const int labelWidth = static_cast<int>(std::ceil(juce::GlyphArrangement::getStringWidth(font, getButtonText()))) + 1;
-        const float left = (static_cast<float>(getWidth()) - 8.0f - 6.0f - static_cast<float>(labelWidth)) * 0.5f;
-        const int textX = juce::roundToInt(left + 14.0f);
-        return x >= static_cast<int>(std::floor(left)) && x < textX + labelWidth - 1;
-    }
-};
-
 inline void configureHeading(juce::Label& label)
 {
     label.setBorderSize(juce::BorderSize<int>(0));
@@ -95,6 +79,14 @@ inline void configure(juce::ToggleButton& button)
     button.getProperties().set("activeColour", juce::Colour(0xffffad42).toString());
     button.setColour(juce::ToggleButton::textColourId, textColour());
     button.setMouseCursor(juce::MouseCursor::PointingHandCursor);
+}
+
+// Keep the full circular halo inside its component at every GUI scale.
+inline juce::Rectangle<float> unclippedGlow(juce::Rectangle<float> led, juce::Rectangle<float> bounds)
+{
+    const float clearance = juce::jmin(juce::jmin(led.getX() - bounds.getX(), bounds.getRight() - led.getRight()),
+                                      juce::jmin(led.getY() - bounds.getY(), bounds.getBottom() - led.getBottom()));
+    return led.expanded(juce::jlimit(0.0f, 3.0f, clearance));
 }
 
 inline void draw(juce::Graphics& g, juce::ToggleButton& button,
@@ -123,7 +115,7 @@ inline void draw(juce::Graphics& g, juce::ToggleButton& button,
     if (active && enabled)
     {
         g.setColour(activeColour.withAlpha(0.20f));
-        g.fillEllipse(ledBounds.expanded(3.0f));
+        g.fillEllipse(unclippedGlow(ledBounds, bounds));
     }
 
     // Compact filter selectors use Transform's radio treatment: a dark

@@ -1,5 +1,6 @@
 #pragma once
 #include "SortedChoiceAttachment.h"
+#include "CentreDetentedSlider.h"
 
 #include "PluginProcessor.h"
 #include "ComponentThemeEditor.h"
@@ -19,6 +20,7 @@ public:
     void paintOverChildren(juce::Graphics&) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
     void mouseEnter(const juce::MouseEvent&) override;
     bool keyPressed(const juce::KeyPress&) override;
 
@@ -26,102 +28,7 @@ private:
     using SliderAttachment =
         juce::AudioProcessorValueTreeState::SliderAttachment;
 
-    class DetentedSlider final : public juce::Slider
-    {
-    public:
-        std::function<bool()> onSavedStateReset;
-        std::function<void()> onInitReset;
-        void setCentreDetent(double value, double radius)
-        {
-            centreDetent = value;
-            detentRadius = juce::jmax(0.0, radius);
-            centreDetentEnabled = true;
-            getProperties().set("hasCentreDetent", true);
-            getProperties().set("centreDetentValue", value);
-        }
-        double snapValue(double attemptedValue, DragMode dragMode) override
-        {
-            if (centreDetentEnabled && dragMode != notDragging
-                && std::abs(attemptedValue - centreDetent) <= detentRadius)
-                return centreDetent;
-            return attemptedValue;
-        }
-        void mouseDown(const juce::MouseEvent& event) override
-        {
-            middleResetGesture = event.mods.isMiddleButtonDown();
-            if (middleResetGesture)
-            {
-                if (isEnabled() && onInitReset != nullptr)
-                    onInitReset();
-                return;
-            }
-            // Latch precision for the gesture: changing the native drag
-            // sensitivity halfway through an absolute drag would jump the value.
-            if (normalDragSensitivity > 0)
-                setMouseDragSensitivity(normalDragSensitivity);
-            normalDragSensitivity = 0;
-            if (event.mods.isLeftButtonDown() && event.mods.isShiftDown())
-            {
-                normalDragSensitivity = getMouseDragSensitivity();
-                setMouseDragSensitivity(normalDragSensitivity * 5);
-            }
-            juce::Slider::mouseDown(event);
-        }
-        void mouseDrag(const juce::MouseEvent& event) override
-        {
-            if (! middleResetGesture)
-                juce::Slider::mouseDrag(event);
-        }
-        void mouseUp(const juce::MouseEvent& event) override
-        {
-            if (middleResetGesture)
-            {
-                middleResetGesture = false;
-                return;
-            }
-            juce::Slider::mouseUp(event);
-            if (normalDragSensitivity > 0)
-            {
-                setMouseDragSensitivity(normalDragSensitivity);
-                normalDragSensitivity = 0;
-            }
-        }
-        void mouseWheelMove(const juce::MouseEvent& event,
-                            const juce::MouseWheelDetails& wheel) override
-        {
-            // Keep JUCE's native parameter gestures, range mapping and minimum
-            // discrete increment; scale only the wheel movement.
-            auto adjusted = wheel;
-            if (event.mods.isShiftDown())
-            {
-                adjusted.deltaX *= 0.2f;
-                adjusted.deltaY *= 0.2f;
-            }
-            juce::Slider::mouseWheelMove(event, adjusted);
-        }
-        void mouseDoubleClick(const juce::MouseEvent& event) override
-        {
-            if (!event.mods.isLeftButtonDown() || middleResetGesture || event.mods.isMiddleButtonDown() || event.mods.isRightButtonDown())
-                return;
-            if (onSavedStateReset != nullptr)
-            {
-                if (onSavedStateReset())
-                    return;
-                if (onInitReset != nullptr)
-                {
-                    onInitReset();
-                    return;
-                }
-            }
-            juce::Slider::mouseDoubleClick(event);
-        }
-    private:
-        double centreDetent = 0.0;
-        double detentRadius = 0.0;
-        bool centreDetentEnabled = false;
-        bool middleResetGesture = false;
-        int normalDragSensitivity = 0;
-    };
+    using DetentedSlider = dca::CentreDetentedSlider;
 
     class SteppedComboBox final : public juce::ComboBox
     {
@@ -190,6 +97,7 @@ private:
         std::function<juce::String()> parameterIdProvider;
         bool dragHandleOnly = false;
         bool dragHandleRight = false;
+        bool fixedCaptionWidth = false;
         void setTargetAppearance(bool assigned, juce::Colour accent);
         void refreshThemeColour();
         void paint(juce::Graphics&) override;
@@ -471,6 +379,8 @@ private:
     void refreshPresetList();
     void updatePresetNavigationDisplay();
     void setSequencerOpen(bool);
+    void storeLowerPanelState();
+    void restoreLowerPanelView();
     void showZoomMenu();
     void setZoomPercent(int);
     void updateZoomLimits();
@@ -519,6 +429,8 @@ private:
     bool presetBrowserOpen = false;
     bool favouritesViewSelected = false;
     bool sequencerOpen = false;
+    bool envelopeViewSelected = false;
+    int selectedSequencerBank = 0;
     bool previousPresetKeyDown = false;
     bool nextPresetKeyDown = false;
     int selectedPresetBrowserColumn = 0;

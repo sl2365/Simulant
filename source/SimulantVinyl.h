@@ -139,12 +139,12 @@ public:
         channels = {};
         dustPulse = scratchPulse = cracklePulse = rumbleLow = rumbleDc = bassSide = 0.0f;
     }
-    void setControls(Controls c, bool immediate = false) noexcept
+    void setControls(Controls c, bool immediate = false, const std::array<bool,count>& hard = {}) noexcept
     {
         for (std::size_t i = 0; i < count; ++i)
             c[i] = std::clamp(std::isfinite(c[i]) ? c[i] : parameters[i].initial,
                               parameters[i].minimum, parameters[i].maximum);
-        if (!immediate && c == lastControls) return;
+        if(!immediate && !std::any_of(hard.begin(),hard.end(),[](bool h){return h;}) && c == lastControls) return;
         lastControls = c;
         target = c;
         const auto rotation = rpmValues[static_cast<std::size_t>(std::lround(c[rpm]))];
@@ -165,6 +165,7 @@ public:
             record.driveScale, record.tracing * cart.tracing, record.surface,
             record.warpScale, record.bassMono, cart.presence, cart.leakage };
         if (immediate) { current = target; profile = profileTarget; }
+        else { for(std::size_t i=0;i<hard.size();++i) if(hard[i]) current[i]=target[i]; }
     }
     // Called only by the audio thread, once per host block.
     DisplayState displayState() const noexcept

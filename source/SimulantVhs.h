@@ -104,12 +104,12 @@ public:
         rng = 0x71ac2b39u;
         channels = {};
     }
-    void setControls(Controls c, bool immediate = false) noexcept
+    void setControls(Controls c, bool immediate = false, const std::array<bool,count>& hard = {}) noexcept
     {
         for (std::size_t i = 0; i < count; ++i)
             c[i] = std::clamp(std::isfinite(c[i]) ? c[i] : parameters[i].initial,
                               parameters[i].minimum, parameters[i].maximum);
-        if (!immediate && c == lastControls) return;
+        if(!immediate && !std::any_of(hard.begin(),hard.end(),[](bool h){return h;}) && c == lastControls) return;
         lastControls = c;
         target = c;
         target[mode] = std::round(c[mode]);
@@ -136,6 +136,7 @@ public:
         targetLowpass = coefficient(maxHz * targetProfile[0] * (.035f + .965f * bw * bw));
         targetHighpass = coefficient((target[mode] > .5f ? 15.0f : 75.0f + 20.0f * target[speed]) * targetProfile[1]);
         if (immediate) { current = target; profile = targetProfile; lowpass = targetLowpass; highpass = targetHighpass; }
+        else { for(std::size_t i=0;i<hard.size();++i) if(hard[i]) current[i]=target[i]; if(hard[bandwidth]||hard[mode]||hard[speed]) lowpass=targetLowpass; if(hard[mode]||hard[speed]) highpass=targetHighpass; }
     }
     // Current dropout contribution to wet-path attenuation, before local blend.
     float displayDropout() const noexcept { return .97f * current[dropout] * dropoutLevel; }

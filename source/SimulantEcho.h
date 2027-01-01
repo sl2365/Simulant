@@ -53,10 +53,10 @@ public:
         reset(); setControls(defaults(),true);
     }
     void reset() noexcept {for(auto& d:delay)d.reset(); hp={};lp={}; wetLP={}; wetHP={}; smearLP={}; wowPhase=flutterPhase=0;}
-    void setControls(Controls c,bool immediate=false,double bpm=120.0) noexcept {
+    void setControls(Controls c,bool immediate=false,double bpm=120.0, const std::array<bool,count>& hard = {}) noexcept {
         media::sanitise(c,parameters);
         const float effectiveTime=(c[sync]>=.5f?syncedTimeMs(c[division],bpm):c[time])*.001f*static_cast<float>(sr);
-        if(!immediate && c==smooth.previous && effectiveTime==smooth.target[time]) return;
+        if(!immediate && !std::any_of(hard.begin(),hard.end(),[](bool h){return h;}) && c==smooth.previous && effectiveTime==smooth.target[time]) return;
         smooth.previous=c; smooth.target=c;
         const auto& p=profiles[static_cast<std::size_t>(std::lround(c[profile]))];
         smooth.target[time]=effectiveTime;
@@ -71,6 +71,7 @@ public:
         smooth.target[lowcut]=media::pole(sr,std::clamp(c[lowcut]*p.lowcut,10.0f,2500.0f));
         smooth.target[highcut]=media::pole(sr,std::clamp(c[highcut]*p.highcut,200.0f,20000.0f));
         smooth.target[output]=media::gain(c[output]); if(immediate)smooth.current=smooth.target;
+        else { for(std::size_t i=0;i<hard.size();++i) if(hard[i]) smooth.current[i]=smooth.target[i]; if(hard[time]||hard[sync]||hard[division]) smooth.current[time]=smooth.target[time]; }
     }
     void process(float& left,float& right,bool stereoInput) noexcept {
         smooth.tick(); const auto& c=smooth.current; const float dryL=left,dryR=right;

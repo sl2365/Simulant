@@ -1,3 +1,18 @@
+## v1.37.1 — Template integration build fix (2027-01-01)
+
+- Restore the Simulant-specific TapeStop SYNC hit-test class alongside the unchanged Template compact radio implementation.
+- Port the missing Template fixed-width parameter caption declaration and drawing branch for envelope follower headers.
+- Preserve all existing DSP, presets, automation and layouts.
+
+## v1.37.0 — Template v0.1.91 sequencer and envelope consistency (2027-01-01)
+
+- Adopt the Template's centre detents and continuous knob travel; remove endpoint snapping, improve LED glow clearance and use the new circular range link.
+- Add the shared envelope follower, internal/external detector, graph and 16 targets, with mutually exclusive target ownership across all modulation sources.
+- Separate Direction Mode from Direction; add Env Played, Env Step, Played and Step, retaining Normal as default and migrating legacy Played data.
+- Add draggable animated main and module power targets, retaining Freeze and mirrored switch/radio behaviour across all polarities. Invert only the sequencer interpretation of Bypass.
+- Make zero sequencer attack/release edges hard and extend Gate attack/release to true zero, while retaining effect-specific engine processing.
+- Extend compatible preset defaults and preserve existing effect parameter/target IDs, routing, TapeStop controls, artwork and README screenshot references.
+
 ## v1.36.8 — TapeStop envelope point readouts (2026-12-30)
 
 - Show the bottom-centre SPEED, FILTER and VOLUME value only when hovering or dragging a plotted point, with STOP/START identification. Highlight the hovered point and keep the existing BEND feedback when scrolling. Empty graph space no longer displays interpolated values.

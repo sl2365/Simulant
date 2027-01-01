@@ -292,7 +292,7 @@ juce::String SimulantTransport::sequencerResolutionName (int resolutionIndex)
 void SimulantTransport::prepareToPlay (double sampleRate, int channels)
 {
     wasActive = false;
-    controlsSupplied = false;
+    controlsSupplied = false; hardControls.fill(false);
     currentSampleRate = sampleRate > 0.0 ? sampleRate : 48000.0;
     envelopeDisplaySampleRate.store(currentSampleRate,std::memory_order_relaxed);
     tapeBufferSize = juce::jmax (2, juce::roundToInt (currentSampleRate * sp::maxSliceHistorySeconds) + 2);
@@ -825,15 +825,15 @@ void SimulantTransport::processBlock (juce::AudioBuffer<float>& buffer,
         }
 
         currentDriveAmount += (targetDriveAmount - currentDriveAmount)
-                              * characterSmoothingAmount;
+                              * (hardControls[3]?1.0f:characterSmoothingAmount);
         currentWowAmount += (targetWowAmount - currentWowAmount)
-                            * characterSmoothingAmount;
+                            * (hardControls[4]?1.0f:characterSmoothingAmount);
         currentFlutterAmount += (targetFlutterAmount - currentFlutterAmount)
-                                * characterSmoothingAmount;
+                                * (hardControls[5]?1.0f:characterSmoothingAmount);
         currentFluxAmount += (targetFluxAmount - currentFluxAmount)
-                             * characterSmoothingAmount;
+                             * (hardControls[6]?1.0f:characterSmoothingAmount);
         currentMixAmount += (targetMixAmount - currentMixAmount)
-                            * characterSmoothingAmount;
+                            * (hardControls[7]?1.0f:characterSmoothingAmount);
 
         for (int channel = 0; channel < inputChannels; ++channel)
             tapeBuffer[static_cast<size_t> (channel)][static_cast<size_t> (writePosition)]

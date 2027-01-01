@@ -51,10 +51,10 @@ public:
         reset(); setControls(defaults(), true);
     }
     void reset() noexcept { phase = 0; interferencePhase = 0; interferenceDrift = 0; envelope = 0; channels = {}; rng = {}; }
-    void setControls(Controls c, bool immediate = false) noexcept
+    void setControls(Controls c, bool immediate = false, const std::array<bool,count>& hard = {}) noexcept
     {
         media::sanitise(c, parameters);
-        if (!immediate && c == smooth.previous) return;
+        if(!immediate && !std::any_of(hard.begin(),hard.end(),[](bool h){return h;}) && c == smooth.previous) return;
         smooth.previous = c; smooth.target = c;
         for (auto index : { hiss, hum, buzz, staticAmount, crackle, rumble, follow, width, blend, interference }) smooth.target[index] = media::pct(c[index]);
         const auto& model = profiles[static_cast<std::size_t>(std::lround(c[profile]))];
@@ -65,6 +65,7 @@ public:
         smooth.target[release] = media::timePole(sr, c[release]);
         smooth.target[output] = media::gain(c[output]);
         if (immediate) { smooth.current = smooth.target; shape = shapeTarget; }
+        else { for(std::size_t i=0;i<hard.size();++i) if(hard[i]) smooth.current[i]=smooth.target[i]; }
     }
     void process(float& left, float& right, bool stereoInput, float* noisePeak = nullptr) noexcept
     {

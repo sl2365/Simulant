@@ -88,7 +88,7 @@ struct TargetInfo
     TargetResponse response = TargetResponse::automatic;
 };
 
-inline constexpr std::array<TargetInfo, 38 + simulantfx::tape::count + simulantfx::vinyl::count + simulantfx::vhs::count + simulantfx::motion::count + simulantfx::wear::count + simulantfx::noise::count + simulantfx::digital::count + simulantfx::tone::count + simulantfx::dynamics::count + simulantfx::creative::count + simulantfx::space::count + simulantfx::echo::count> targets
+inline constexpr std::array<TargetInfo, 60 + simulantfx::tape::count + simulantfx::vinyl::count + simulantfx::vhs::count + simulantfx::motion::count + simulantfx::wear::count + simulantfx::noise::count + simulantfx::digital::count + simulantfx::tone::count + simulantfx::dynamics::count + simulantfx::creative::count + simulantfx::space::count + simulantfx::echo::count> targets
 {{
     { "mix", "Dry / Wet" },
     { "output", "Output" },
@@ -320,7 +320,29 @@ inline constexpr std::array<TargetInfo, 38 + simulantfx::tape::count + simulantf
     { "transport_performanceShape", "TapeStop Shape" },
     { "transport_slice", "TapeStop Slice Division", TargetResponse::continuous },
     { "transport_sliceMs", "TapeStop Slice Time" },
-    { "transport_loopHold", "TapeStop Freeze", TargetResponse::mirrored }
+    { "transport_loopHold", "TapeStop Freeze", TargetResponse::mirrored },
+    { "bypass", "Bypass" },
+    { "tapeEnabled", "Tape Power" },
+    { "vinylEnabled", "Vinyl Power" },
+    { "vhsEnabled", "VHS Power" },
+    { "motionEnabled", "Motion Power" },
+    { "wearEnabled", "Wear Power" },
+    { "noiseEnabled", "Noise Power" },
+    { "digitalEnabled", "Digital Power" },
+    { "toneEnabled", "Tone Power" },
+    { "dynamicsEnabled", "Dynamics Power" },
+    { "spaceEnabled", "Space Power" },
+    { "echoEnabled", "Echo Power" },
+    { "creativeEnabled", "Playback Power" },
+    { "transportEnabled", "TapeStop Power" },
+    { "envSensitivity", "ENV Sens" },
+    { "envAttack", "ENV Attack" },
+    { "envRelease", "ENV Release" },
+    { "envHP", "ENV HP" },
+    { "envLP", "ENV LP" },
+    { "envDepth", "ENV Depth" },
+    { "envEnabled", "ENV Power" },
+    { "envExternal", "ENV Source" }
 }};
 
 inline constexpr int tapeFirstTargetChoice = 19;
@@ -439,7 +461,30 @@ inline constexpr int transportPitchAmountTargetChoice = 208;
 static_assert(creativeTargetChoice(simulantfx::creative::quantise) == 209);
 inline constexpr int legacyTargetCount = creativeTargetChoice(simulantfx::creative::spread);
 static_assert(legacyTargetCount == 212);
-static_assert(legacyTargetCount + 19 == static_cast<int>(targets.size()));
+inline constexpr int previousTargetCount = legacyTargetCount + 19;
+inline constexpr int bypassTargetChoice = previousTargetCount + 1;
+inline constexpr int modulePowerTargetChoice(std::size_t i) noexcept { return bypassTargetChoice + 1 + static_cast<int>(i); }
+inline constexpr int envSensitivityTargetChoice = bypassTargetChoice + 14;
+inline constexpr int envAttackTargetChoice = envSensitivityTargetChoice + 1;
+inline constexpr int envReleaseTargetChoice = envSensitivityTargetChoice + 2;
+inline constexpr int envHPTargetChoice = envSensitivityTargetChoice + 3;
+inline constexpr int envLPTargetChoice = envSensitivityTargetChoice + 4;
+inline constexpr int envDepthTargetChoice = envSensitivityTargetChoice + 5;
+inline constexpr int envEnabledTargetChoice = envSensitivityTargetChoice + 6;
+inline constexpr int envExternalTargetChoice = envSensitivityTargetChoice + 7;
+static_assert(envExternalTargetChoice == static_cast<int>(targets.size()));
+inline constexpr int envBank = 3;
+inline constexpr bool isEnvelopeDestination(int choice) noexcept
+{
+    return choice == 1 || choice == 2 || (choice >= 11 && choice <= legacyTargetCount)
+        || (choice >= legacyTargetCount + 15 && choice < envSensitivityTargetChoice);
+}
+inline constexpr int canonicalTargetChoice(int choice) noexcept { return choice; }
+inline juce::String envTargetId(int slot) { return "envTarget" + juce::String(slot + 1); }
+inline juce::String envTargetDepthId(int slot) { return envTargetId(slot) + "_depth"; }
+inline juce::String envTargetEnabledId(int slot) { return envTargetId(slot) + "_enabled"; }
+
+
 inline constexpr int transportTargetChoice(int index) noexcept
 {
     return index < 8 ? 11 + index : index == 8 ? transportPitchAmountTargetChoice : legacyTargetCount + 6 + index;
@@ -500,8 +545,10 @@ inline GateStepMode gateStepModeFromChoice(float choice) noexcept
 // and tail. Keep both states across interrupted pulses and routing changes.
 inline double gateSmoothingCoefficient(float milliseconds, double sampleRate) noexcept
 {
-    const double seconds = 0.001 * std::clamp(static_cast<double>(milliseconds), 1.0, 100.0);
-    return -std::expm1(-1.0 / (seconds * std::max(1.0, sampleRate)));
+    // Zero is a true hard edge, not a short ramp. Avoid division by zero.
+    if (milliseconds <= 0.0f) return 1.0;
+    const double seconds = 0.001 * std::clamp(static_cast<double>(milliseconds), 0.0, 100.0);
+    return -std::expm1(-1.0 / (seconds * (std::max)(1.0, sampleRate)));
 }
 
 class GateEnvelope
@@ -515,6 +562,14 @@ public:
         const double end = static_cast<double>(target);
         if (stage == end && gain == end)
             return target;
+        // Bypass both stages on an instantaneous opening/closing edge,
+        // even when the previous pulse was interrupted mid-envelope.
+        if ((attack >= 1.0 && (end > stage || end > gain))
+            || (release >= 1.0 && (end < stage || end < gain)))
+        {
+            stage = gain = end;
+            return target;
+        }
         stage += (end - stage) * (end > stage ? attack : release);
         // Choose the second stage's time by its own direction: when the
         // target reverses, it can finish its current motion before turning.
@@ -530,7 +585,7 @@ private:
 };
 
 // Independent envelopes at the three existing insertion points. A mode change
-// releases the outgoing route to unity instead of abruptly disconnecting it.
+// returns the outgoing route to unity using GT ATT (instantaneous at 0 ms).
 class GateRouteEnvelopes
 {
 public:
@@ -582,6 +637,11 @@ using TargetLayout = dca::targetOwnership::Layout<bankCount, targetSlotCount, ta
 inline bool isTargetAssignmentId(const juce::String& id)
 {
     const auto base = baseId(id);
+    if (base.startsWith("envTarget"))
+    {
+        const auto envNumber = base.substring(9);
+        return envNumber.isNotEmpty() && envNumber.containsOnly("0123456789");
+    }
     if (!base.startsWith("seqTarget")) return false;
     const auto number = base.substring(9);
     return number.isNotEmpty() && number.containsOnly("0123456789");
@@ -636,6 +696,24 @@ struct ModulationSample
     bool assigned = false, bipolar = false, negative = false;
 };
 using ModulationFrame = std::array<ModulationSample, targets.size() + 1>;
+
+// The owning active target requests hard steps only at nonzero target depth,
+// with no sequencer attack/release, or when the Step mode holds exact steps.
+inline bool hardStepModulation(const ModulationSample& sample, bool stepMode,
+                               float attack, float release) noexcept
+{
+    return sample.assigned && sample.depth > 0.0f
+        && (stepMode || (attack <= 0.000001f && release <= 0.000001f));
+}
+
+// Keep the normal automation ramp for every other destination. Use this on
+// generic parameter ramps, not product-specific engine/transport transitions.
+template <typename Smoother, typename Value>
+inline void setModulatedTarget(Smoother& smoother, Value value, bool immediate) noexcept
+{
+    if (immediate) smoother.setCurrentAndTargetValue(value);
+    else smoother.setTargetValue(value);
+}
 inline float modulatedNormalised(float base, const ModulationSample& sample) noexcept
 {
     const float canonical = applyTargetDepth(sample.canonical, sample.bipolar, sample.depth);
@@ -677,6 +755,14 @@ inline float combineModulation(float base, const std::array<ModulationFrame, ban
                 ? mirroredSelectorNormalised(base, sample, selectorChoiceCount) : modulatedNormalised(base, sample));
     }
     return juce::jlimit(0.0f, 1.0f, base);
+}
+// The visible Power LED is the opposite of the stored Bypass parameter.
+// Evaluate the shared switch threshold in Power space, then return Bypass
+// space to the existing audio crossfade and animation code.
+inline float combineBypassAsPower(float baseBypass,
+    const std::array<ModulationFrame, bankCount>& frames) noexcept
+{
+    return 1.0f - combineModulation(1.0f - baseBypass, frames, bypassTargetChoice, 2);
 }
 inline double beatsForRate(int rateIndex) noexcept
 {

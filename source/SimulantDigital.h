@@ -44,10 +44,10 @@ public:
         sr = media::rate(rateHz); smooth.prepare(sr); reset(); setControls(defaults(), true);
     }
     void reset() noexcept { channels = {}; rng = {}; }
-    void setControls(Controls c, bool immediate = false) noexcept
+    void setControls(Controls c, bool immediate = false, const std::array<bool,count>& hard = {}) noexcept
     {
         media::sanitise(c, parameters);
-        if (!immediate && c == smooth.previous) return;
+        if(!immediate && !std::any_of(hard.begin(),hard.end(),[](bool h){return h;}) && c == smooth.previous) return;
         smooth.previous = c; smooth.target = c;
         for (auto i : {dither,jitter,alias,hold,drive,bias,error,glitch,spread,blend}) smooth.target[i] = media::pct(c[i]);
         const auto& model = profiles[static_cast<std::size_t>(std::lround(c[profile]))];
@@ -59,6 +59,7 @@ public:
         smooth.target[compand] = model.companding + 12.0f * media::pct(c[compand]);
         smooth.target[output] = media::gain(c[output]);
         if (immediate) smooth.current = smooth.target;
+        else { for(std::size_t i=0;i<hard.size();++i) if(hard[i]) smooth.current[i]=smooth.target[i]; }
     }
     void process(float& left, float& right, bool stereoInput) noexcept
     {

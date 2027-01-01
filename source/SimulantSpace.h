@@ -56,8 +56,8 @@ public:
         for(auto& d:springDelay) d.reset();
         damped={}; hp={}; lp={}; held={}; springLP={}; springDC={}; phase=0; grainPhase=1;
     }
-    void setControls(Controls c,bool immediate=false) noexcept {
-        media::sanitise(c,parameters); if(!immediate && c==smooth.previous) return;
+    void setControls(Controls c,bool immediate=false, const std::array<bool,count>& hard = {}) noexcept {
+        media::sanitise(c,parameters); if(!immediate && !std::any_of(hard.begin(),hard.end(),[](bool h){return h;}) && c==smooth.previous) return;
         smooth.previous=c; smooth.target=c;
         const auto& p=profiles[static_cast<std::size_t>(std::lround(c[profile]))];
         smooth.target[predelay]=c[predelay]*.001f*static_cast<float>(sr);
@@ -75,6 +75,7 @@ public:
         smooth.target[width]=std::min(2.0f,smooth.target[width]*p.width);
         smooth.target[output]=media::gain(c[output]);
         if(immediate) { smooth.current=smooth.target; feedbackCurrent=feedbackTarget; }
+        else { for(std::size_t i=0;i<hard.size();++i) if(hard[i]) smooth.current[i]=smooth.target[i]; if(hard[size]||hard[decay]) feedbackCurrent=feedbackTarget; }
     }
     void process(float& left,float& right,bool stereoInput) noexcept {
         smooth.tick(); const auto& c=smooth.current; const float dryL=left,dryR=right;

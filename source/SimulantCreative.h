@@ -90,18 +90,19 @@ public:
         pending = 0; countdown = -1; activeDirection = 0; fadeRemaining = 0;
         lastOut = {}; fadeFrom = {}; random = {}; freezeOffset = {}; freezePhase = {{-1.0,-1.0}};
     }
-    void setControls(Controls c, bool immediate = false, double bpm = 120.0) noexcept
+    void setControls(Controls c, bool immediate = false, double bpm = 120.0, const std::array<bool,count>& hard = {}) noexcept
     {
         media::sanitise(c, parameters);
         const bool sync = c[timing] >= .5f;
         const float effectiveLength = sync ? static_cast<float>(syncedLengthMs(c[division], bpm)) : c[length];
-        if (!immediate && c == smooth.previous && effectiveLength == smooth.target[length]) return;
+        if(!immediate && !std::any_of(hard.begin(),hard.end(),[](bool h){return h;}) && c == smooth.previous && effectiveLength == smooth.target[length]) return;
         smooth.previous = c; smooth.target = c;
         smooth.target[length] = effectiveLength;
         smooth.target[pitch] = std::exp2(c[pitch] / 12.0f);
         for (auto i : { speed, position, fade, blend, scatter, spread }) smooth.target[i] = media::pct(c[i]);
         smooth.target[output] = media::gain(c[output]);
         if (immediate) smooth.current = smooth.target;
+        else { for(std::size_t i=0;i<hard.size();++i) if(hard[i]) smooth.current[i]=smooth.target[i]; if(hard[length]||hard[timing]||hard[division]) smooth.current[length]=smooth.target[length]; }
     }
     bool hasPendingAction() const noexcept { return pending != 0; }
     void cancelActions() noexcept { pending=0; countdown=-1; }

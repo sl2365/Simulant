@@ -48,10 +48,10 @@ public:
         reset(); setControls(defaults(), true);
     }
     void reset() noexcept { channels = {}; events = {}; rng = {}; }
-    void setControls(Controls c, bool immediate = false) noexcept
+    void setControls(Controls c, bool immediate = false, const std::array<bool,count>& hard = {}) noexcept
     {
         media::sanitise(c, parameters);
-        if (!immediate && c == smooth.previous) return;
+        if(!immediate && !std::any_of(hard.begin(),hard.end(),[](bool h){return h;}) && c == smooth.previous) return;
         smooth.previous = c; smooth.target = c;
         for (auto index : { depth, oxide, age, damage, sensitivity, scrape, flake, spread, blend }) smooth.target[index] = media::pct(c[index]);
         const auto& p = profiles[static_cast<std::size_t>(std::clamp(static_cast<int>(std::lround(c[profile])), 0, 5))];
@@ -69,6 +69,7 @@ public:
         targetAgePole = media::pole(sr, 20000.0f * std::pow(.045f, smooth.target[age]));
         smooth.target[output] = media::gain(c[output]);
         if (immediate) { smooth.current = smooth.target; agePole = targetAgePole; }
+        else { for(std::size_t i=0;i<hard.size();++i) if(hard[i]) smooth.current[i]=smooth.target[i]; if(hard[age]) agePole=targetAgePole; }
     }
     // Maximum actual wet-path dropout depth across the active channels.
     float displayDropout(bool stereoInput) const noexcept

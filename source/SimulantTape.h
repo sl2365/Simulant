@@ -150,12 +150,12 @@ public:
     }
     // Called once per audio block, only when the module is active/fading.
     // Coefficients and gains are computed outside the sample loop.
-    void setControls(Controls controls, bool immediate = false) noexcept
+    void setControls(Controls controls, bool immediate = false, const std::array<bool,count>& hard = {}) noexcept
     {
         for (std::size_t i = 0; i < count; ++i)
             controls[i] = std::clamp(std::isfinite(controls[i]) ? controls[i] : parameters[i].initial,
                                      parameters[i].minimum, parameters[i].maximum);
-        if (!immediate && controls == lastControls) return;
+        if(!immediate && !std::any_of(hard.begin(),hard.end(),[](bool h){return h;}) && controls == lastControls) return;
         lastControls = controls;
         const auto& medium = formulations[static_cast<std::size_t>(std::lround(controls[formula]))];
         const auto& deck = machines[static_cast<std::size_t>(std::lround(controls[machine]))];
@@ -223,6 +223,20 @@ public:
             // Called after reset: initialise the magnetic state at the bias
             // point, so even a strongly biased fresh instance is silent.
             for (auto& state : channels) state.magneticSoft = state.magneticHard = current[biasOffset];
+        }
+        else
+        {
+            const auto snap=[&](Coefficient c,bool enabled){if(enabled) current[c]=target[c];};
+            const bool model=hard[formula]||hard[machine], level=hard[drive]||hard[calibration]||model;
+            const bool speedChange=hard[speed]||hard[machine];
+            snap(recordGain,level); snap(compensation,level||hard[bias]); snap(kneeShape,model||hard[bias]);
+            snap(biasOffset,hard[bias]); snap(loopWidth,hard[hysteresis]||level); snap(memoryMix,hard[hysteresis]||model);
+            snap(machineBandwidth,speedChange||model); snap(machineBass,speedChange);
+            snap(bumpGain,hard[bump]||hard[machine]); snap(bumpG,speedChange); snap(bumpK,hard[machine]);
+            snap(gapCoefficient,hard[gap]||speedChange); snap(gapAmount,hard[gap]);
+            for(auto c:{delayLeft,delayRight,azimuthAmount,azimuthCoefficient}) snap(c,hard[azimuth]);
+            snap(leakage,hard[crosstalk]||hard[machine]); snap(recShelf,hard[recordEq]||hard[bias]||hard[machine]);
+            snap(playShelf,hard[playbackEq]); snap(nrAmount,hard[noiseReduction]); snap(outputGain,hard[output]); snap(wetMix,hard[blend]);
         }
     }
     void process(float& left, float& right, bool stereo) noexcept

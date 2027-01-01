@@ -42,9 +42,9 @@ class Engine final
 public:
     void prepare(double rateHz) noexcept { sr=media::rate(rateHz); smooth.prepare(sr); presenceLow=media::pole(sr,1800); presenceHigh=media::pole(sr,5000); tiltPole=media::pole(sr,1000); reset(); setControls(defaults(),true); }
     void reset() noexcept { channels={}; }
-    void setControls(Controls c,bool immediate=false) noexcept
+    void setControls(Controls c,bool immediate=false, const std::array<bool,count>& hard = {}) noexcept
     {
-        media::sanitise(c,parameters); if(!immediate && c==smooth.previous) return;
+        media::sanitise(c,parameters); if(!immediate && !std::any_of(hard.begin(),hard.end(),[](bool h){return h;}) && c==smooth.previous) return;
         smooth.previous=c; smooth.target=c;
         smooth.target[lowcut]=c[lowcut]<=10?0.0f:media::pole(sr,c[lowcut]);
         smooth.target[highcut]=c[highcut]>=20000?1.0f:media::pole(sr,c[highcut]);
@@ -66,6 +66,7 @@ public:
         smooth.target[profile]=choice!=0 ? 1.0f : 0.0f;
         smooth.target[tilt]=media::gain(c[tilt]*.5f);
         if(immediate) { smooth.current=smooth.target; shapeCurrent=shapeTarget; }
+        else { for(std::size_t i=0;i<hard.size();++i) if(hard[i]) smooth.current[i]=smooth.target[i]; if(hard[midfreq]||hard[midwidth]) { smooth.current[midfreq]=smooth.target[midfreq]; smooth.current[midwidth]=smooth.target[midwidth]; } }
     }
     void process(float& left,float& right,bool stereoInput) noexcept
     {

@@ -146,7 +146,7 @@ public:
             if (compactSyncLed && button.getToggleState())
             {
                 g.setColour(green.withAlpha(0.20f));
-                g.fillEllipse(led.expanded(3.0f));
+                g.fillEllipse(dca::compactRadio::unclippedGlow(led,button.getLocalBounds().toFloat()));
             }
             g.setColour(button.getToggleState() ? green : templateTheme::ink(*this, juce::Colour(0xff343940)));
             g.fillEllipse(led);
@@ -1754,6 +1754,7 @@ SimulantTransportPanel::SimulantTransportPanel (SimulantTransport& p, juce::Look
     loopHoldButton.getProperties().set("snowflakeIcon",true);
     loopHoldButton.getProperties().set("holdCrystal",true);
     loopHoldButton.getProperties().set("freezeTargetInset",true);
+    loopHoldButton.getProperties().set("envDragId","transport_loopHold");
     loopHoldButton.getProperties().set("yellowActive",true);
     loopHoldButton.setClickingTogglesState(false);
     loopHoldButton.setTriggeredOnMouseDown(true);

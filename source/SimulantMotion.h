@@ -54,16 +54,17 @@ public:
         wowPhase = flutterPhase = chorusPhase = scrapePhase = 0.0;
         slow = {}; fast = {}; rng = {};
     }
-    void setControls(Controls c, bool immediate = false) noexcept
+    void setControls(Controls c, bool immediate = false, const std::array<bool,count>& hard = {}) noexcept
     {
         media::sanitise(c, parameters);
-        if (!immediate && c == smooth.previous) return;
+        if(!immediate && !std::any_of(hard.begin(),hard.end(),[](bool h){return h;}) && c == smooth.previous) return;
         smooth.previous = c; smooth.target = c;
         for (auto index : { wow, flutter, drift, flux, stereo, shape, chorus, blend, scrapeFlutter })
             smooth.target[index] = media::pct(c[index]);
         smooth.target[output] = media::gain(c[output]);
         profileSmooth.target = profiles[static_cast<std::size_t>(std::lround(c[profile]))];
         if (immediate) { smooth.current = smooth.target; profileSmooth.current = profileSmooth.target; }
+        else { for(std::size_t i=0;i<hard.size();++i) if(hard[i]) smooth.current[i]=smooth.target[i]; }
     }
     void process(float& left, float& right, bool stereoInput) noexcept
     {

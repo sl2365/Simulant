@@ -13,6 +13,15 @@
 
 namespace
 {
+float onePoleCoefficient(float cutoffHz, double sampleRate) noexcept
+{
+    const auto safeRate = juce::jmax(1.0, sampleRate);
+    const auto safeCutoff = juce::jlimit(
+        1.0f, static_cast<float>(safeRate * 0.45), cutoffHz);
+    return std::exp(-juce::MathConstants<float>::twoPi * safeCutoff
+                    / static_cast<float>(safeRate));
+}
+
 namespace ParameterIds
 {
 constexpr auto mix = "mix";
@@ -106,6 +115,7 @@ void SimulantAudioProcessor::saveDefaultZoom() const
 
 void SimulantAudioProcessor::stripInstanceProperties(juce::ValueTree& state)
 {
+    state.removeProperty("editorLowerPanelState", nullptr);
     // Presets never carry instance-only UI state, even if externally edited.
     state.removeProperty("instanceZoom", nullptr);
     state.removeProperty("editorSelectedModule", nullptr);
@@ -233,7 +243,10 @@ void SimulantAudioProcessor::dispatchMidiValue(const juce::String& id, int value
     {
         const auto normalised = static_cast<float>(value) / 127.0f;
         // Match the chronological SLICE knob rather than its legacy stored indices.
-        const auto snapped = id == "transport_slice"
+        const std::array<int,5> directions{0,1,2,4,5};
+        const auto snapped=base=="sequencerDirection"
+            ? p->convertTo0to1(static_cast<float>(directions[static_cast<size_t>(dca::interfaceState::ccIndex(value,5))]))
+            : id == "transport_slice"
             ? p->convertTo0to1(static_cast<float>(simulantfx::transportTiming::indexAtRank(
                 simulantfx::stopPerformance::sliceOrder,
                 juce::roundToInt(normalised * static_cast<float>(simulantfx::stopPerformance::sliceOrder.size()-1)))))
@@ -563,6 +576,7 @@ juce::Result SimulantAudioProcessor::completeCompatibleState(juce::ValueTree& st
         [](int schema)
         {
             if (schema == stateSchemaVersion) return static_cast<int>(targets.size());
+            if (schema == 34) return previousTargetCount;
             if (schema == 33) return legacyTargetCount + 16;
             if (schema == 31 || schema == 32) return legacyTargetCount + 15;
             if (schema == 30) return legacyTargetCount + 14;
@@ -570,7 +584,26 @@ juce::Result SimulantAudioProcessor::completeCompatibleState(juce::ValueTree& st
             return -1;
         },
         isTargetAssignmentId, targetParameterId, juce::Identifier("instanceZoom"), hostState);
-    if (result.wasOk()) state.setProperty("routingOrder", routing, nullptr);
+    if (result.failed()) return result;
+    // Legacy choice 3 stays reserved for old host automation. In saved states
+    // migrate it to Forward + Played so the visible Direction list has no Played.
+    for (int bank=0; bank<bankCount; ++bank)
+    {
+        juce::ValueTree dir, mode;
+        for (int i=0; i<state.getNumChildren(); ++i)
+        {
+            auto child=state.getChild(i);
+            const auto id=child.getProperty("id").toString();
+            if(id==bankId("sequencerDirection",bank)) dir=child;
+            if(id==bankId("sequencerDirectionMode",bank)) mode=child;
+        }
+        if(dir.isValid() && mode.isValid() && static_cast<int>(dir.getProperty("value"))==3)
+        {
+            dir.setProperty("value",0,nullptr);
+            if(static_cast<int>(mode.getProperty("value"))==0) mode.setProperty("value",3,nullptr);
+        }
+    }
+    state.setProperty("routingOrder", routing, nullptr);
     return result;
 }
 
@@ -612,6 +645,7 @@ juce::Result SimulantAudioProcessor::loadPresetFromFile(
         "currentPresetPath", presetFile.getFullPathName(), nullptr);
     restoreRoutingState(restored);
     transport.refreshManualGateAfterStateLoad();
+    pendingEnvelopeReset.store(true,std::memory_order_release);
     return juce::Result::ok();
 }
 
@@ -744,7 +778,7 @@ SimulantAudioProcessor::createParameterLayout()
             bankName + " Range Link", false));
         layout.push_back(std::make_unique<APC>(
             juce::ParameterID(simulantfx::sequencer::bankId("sequencerDirection", bank), 1), bankName + " Direction",
-            juce::StringArray { "Forward", "Bounce", "Reverse", "Played", "Random", "Once" },
+            juce::StringArray { "Forward", "Bounce", "Reverse", "Played (Legacy)", "Random", "Once" },
             0));
         layout.push_back(std::make_unique<APB>(
             juce::ParameterID(simulantfx::sequencer::bankId("sequencerBipolar", bank), 1), bankName + " Bipolar", false));
@@ -828,7 +862,7 @@ SimulantAudioProcessor::createParameterLayout()
     for (const auto* id : { "sequencerGateAttack", "sequencerGateRelease" })
         layout.push_back(std::make_unique<APF>(juce::ParameterID(id, 1),
             juce::String(id) == "sequencerGateAttack" ? "Gate Attack" : "Gate Release",
-            juce::NormalisableRange<float>(1.0f, 100.0f, 0.1f), 2.0f, gateTimeAttributes));
+            juce::NormalisableRange<float>(0.0f, 100.0f, 0.1f), 2.0f, gateTimeAttributes));
 
     juce::AudioProcessorValueTreeState::ParameterLayout combined(layout.begin(), layout.end());
     SimulantTransport::addParameters(combined);
@@ -1261,6 +1295,51 @@ SimulantAudioProcessor::createParameterLayout()
     // Append rather than inserting among the existing host parameters.
     combined.add(std::make_unique<APC>(juce::ParameterID("transport_filterSlope",1),
         "TapeStop Filter Slope",juce::StringArray{"6 dB/oct","12 dB/oct","24 dB/oct"},0));
+    for(int bank=0;bank<simulantfx::sequencer::bankCount;++bank)
+    {
+        const auto bankName=juce::String("Sequencer ")+juce::String(bank+1);
+        combined.add(std::make_unique<APC>(
+            juce::ParameterID(simulantfx::sequencer::bankId("sequencerDirectionMode", bank), 1), bankName + " Direction Mode",
+            juce::StringArray { "Normal", "Env Played", "Env Step", "Played", "Step" }, 0));
+    }
+    // Envelope follower is independent of the three sequencer banks and Gate.
+    const auto envFloat = [&](const char* id, const char* name, float lo, float hi, float interval, float def,
+                              const char* unit, int decimals, bool skew)
+    {
+        auto range = juce::NormalisableRange<float>(lo, hi, interval);
+        if (skew) range.setSkewForCentre(std::sqrt(lo * hi));
+        const juce::String suffix(unit);
+        auto attrs = juce::AudioParameterFloatAttributes().withLabel(suffix)
+            .withStringFromValueFunction([suffix, decimals](float v, int) { return juce::String(v, v==0.0f?0:decimals) + suffix; })
+            .withValueFromStringFunction([](const juce::String& text) { return text.getFloatValue(); });
+        combined.add(std::make_unique<APF>(juce::ParameterID(id, 1), name, range, def, attrs));
+    };
+    envFloat("envSensitivity", "Envelope Sensitivity", -24, 24, 0.1f, 0, " dB", 1, false);
+    envFloat("envAttack", "Envelope Attack", 1, 500, 0.1f, 10, " ms", 1, true);
+    envFloat("envRelease", "Envelope Release", 1, 2000, 0.1f, 80, " ms", 1, true);
+    envFloat("envHP", "Envelope Detection HP", 20, 20000, 1, 20, " Hz", 0, true);
+    envFloat("envLP", "Envelope Detection LP", 20, 20000, 1, 20000, " Hz", 0, true);
+    envFloat("envDepth", "Envelope Depth", -100, 100, 0.1f, 100, "%", 1, false);
+    combined.add(std::make_unique<APB>(juce::ParameterID("envEnabled", 1), "Envelope On", false));
+    combined.add(std::make_unique<APB>(juce::ParameterID("envExternal", 1), "Envelope External", false));
+    juce::StringArray envTargetNames { "None" };
+    for (int choice = 1; choice <= static_cast<int>(simulantfx::sequencer::targets.size()); ++choice)
+        envTargetNames.add(simulantfx::sequencer::targetName(choice));
+    for (int slot = 0; slot < simulantfx::envelope::slotCount; ++slot)
+    {
+        using namespace simulantfx::sequencer;
+        combined.add(std::make_unique<APC>(juce::ParameterID(envTargetId(slot), 1),
+            "Envelope Target " + juce::String(slot+1), envTargetNames, 0,
+            juce::AudioParameterChoiceAttributes().withAutomatable(false)));
+        combined.add(std::make_unique<APB>(juce::ParameterID(envTargetEnabledId(slot), 1),
+            "Envelope Target " + juce::String(slot+1) + " Enabled", true));
+        combined.add(std::make_unique<APF>(juce::ParameterID(envTargetDepthId(slot), 1),
+            "Envelope Target " + juce::String(slot+1) + " Depth",
+            juce::NormalisableRange<float>(0, 1, 0.0005f), 1.0f,
+            juce::AudioParameterFloatAttributes()
+                .withStringFromValueFunction([](float v, int) { return juce::String(v*200.0f-100.0f, v==0.5f?0:1)+"%"; })
+                .withValueFromStringFunction([](const juce::String& v) { return (v.getFloatValue()+100.0f)/200.0f; })));
+    }
     return combined;
 }
 
@@ -1317,6 +1396,7 @@ void SimulantAudioProcessor::bindParameterPointers()
         bankRaw.sequencerStart = bind(simulantfx::sequencer::bankId("sequencerStart", bank));
         bankRaw.sequencerEnd = bind(simulantfx::sequencer::bankId("sequencerEnd", bank));
         bankRaw.sequencerDirection = bind(simulantfx::sequencer::bankId("sequencerDirection", bank));
+        bankRaw.sequencerDirectionMode = bind(simulantfx::sequencer::bankId("sequencerDirectionMode", bank));
         bankRaw.sequencerBipolar = bind(simulantfx::sequencer::bankId("sequencerBipolar", bank));
         bankRaw.sequencerUnipolarNegative = bind(simulantfx::sequencer::bankId("sequencerUnipolarNegative", bank));
         bankRaw.sequencerAttack = bind(simulantfx::sequencer::bankId("sequencerAttack", bank));
@@ -1348,6 +1428,14 @@ void SimulantAudioProcessor::bindParameterPointers()
     raw.sequencerGateMode = bind("sequencerGateMode");
     for (int step = 0; step < simulantfx::sequencer::stepCount; ++step)
         raw.sequencerGateSteps[static_cast<size_t>(step)] = bind(simulantfx::sequencer::gateStepParameterId(step));
+    const std::array<const char*, 8> envIds { "envSensitivity","envAttack","envRelease","envHP","envLP","envDepth","envEnabled","envExternal" };
+    for (size_t i=0; i<envIds.size(); ++i) envControls[i] = bind(envIds[i]);
+    for (int i=0; i<simulantfx::envelope::slotCount; ++i)
+    {
+        envChoices[static_cast<size_t>(i)] = bind(simulantfx::sequencer::envTargetId(i));
+        envDepths[static_cast<size_t>(i)] = bind(simulantfx::sequencer::envTargetDepthId(i));
+        envEnabledSlots[static_cast<size_t>(i)] = bind(simulantfx::sequencer::envTargetEnabledId(i));
+    }
     for (size_t target = 0; target < simulantfx::sequencer::targets.size(); ++target)
     {
         const auto& info = simulantfx::sequencer::targets[target];
@@ -1420,7 +1508,25 @@ bool SimulantAudioProcessor::validateSequencerTargetState(const juce::ValueTree&
             }
             if (matches != 1) return false;
         }
-    return layout.valid();
+    if (!layout.valid()) return false;
+    std::array<bool, targets.size()+1> envOwned {};
+    for (int slot=0; slot<simulantfx::envelope::slotCount; ++slot)
+    {
+        int matches=0;
+        for (int i=0; i<state.getNumChildren(); ++i)
+        {
+            const auto field=state.getChild(i);
+            if (field.getProperty("id").toString()!=envTargetId(slot)) continue;
+            double value=0;
+            if (++matches != 1 || !dca::presetState::number(field.getProperty("value"), value)
+                || value<0 || value>static_cast<double>(targets.size()) || std::floor(value)!=value) return false;
+            const int choice=static_cast<int>(value);
+            if (choice!=0 && (!isEnvelopeDestination(choice) || envOwned[static_cast<size_t>(choice)])) return false;
+            envOwned[static_cast<size_t>(choice)]=true;
+        }
+        if (matches != 1) return false;
+    }
+    return true;
 }
 
 int SimulantAudioProcessor::assignedSequencerBank(int targetChoice) const noexcept
@@ -1523,6 +1629,67 @@ void SimulantAudioProcessor::randomiseSequencerTargets(int bank)
     updateHostDisplay(juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
 }
 
+SimulantAudioProcessor::TargetHighlights SimulantAudioProcessor::getTargetHighlights() const noexcept
+{
+    using namespace simulantfx::sequencer;
+    TargetHighlights result;
+    result.sequencerOwners = sequencerTargetLayout().owners();
+    for (auto* target : envChoices)
+    {
+        const auto choice = juce::roundToInt(load(target));
+        if (isEnvelopeDestination(choice))
+            result.envelopeOwners[static_cast<size_t>(canonicalTargetChoice(choice))] = true;
+    }
+    return result;
+}
+
+bool SimulantAudioProcessor::isEnvelopeTargetAssigned(int choice) const noexcept
+{
+    using namespace simulantfx::sequencer;
+    if (!isEnvelopeDestination(choice)) return false;
+    const int canonical=canonicalTargetChoice(choice);
+    for (auto* target : envChoices)
+        if (canonicalTargetChoice(juce::roundToInt(load(target)))==canonical) return true;
+    return false;
+}
+
+bool SimulantAudioProcessor::addEnvelopeTarget(int choice)
+{
+    using namespace simulantfx::sequencer;
+    const juce::ScopedLock lock(midiStateLock);
+    if (!isEnvelopeDestination(choice) || isEnvelopeTargetAssigned(choice)) return false;
+    for (int slot=0;slot<simulantfx::envelope::slotCount;++slot)
+        if (load(envChoices[static_cast<size_t>(slot)])==0)
+        {
+            setSequencerTargetValue(envTargetDepthId(slot),1);
+            setSequencerTargetValue(envTargetEnabledId(slot),1);
+            setSequencerTargetValue(envTargetId(slot),static_cast<float>(choice));
+            updateHostDisplay(juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
+            return true;
+        }
+    return false;
+}
+
+void SimulantAudioProcessor::removeEnvelopeTarget(int slot)
+{
+    if (slot<0 || slot>=simulantfx::envelope::slotCount) return;
+    {
+        const juce::ScopedLock lock(midiStateLock);
+        setSequencerTargetValue(simulantfx::sequencer::envTargetId(slot),0);
+    }
+    updateHostDisplay(juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
+}
+
+std::array<std::uint32_t, simulantfx::envelope::historySize> SimulantAudioProcessor::envelopeDisplay() const noexcept
+{
+    std::array<std::uint32_t, simulantfx::envelope::historySize> result {};
+    if (!isEnvelopeEffective()) return result;
+    auto write=envHistoryWrite.load(std::memory_order_acquire);
+    for (size_t i=0;i<result.size();++i)
+        result[i]=envHistory[(write+i)%result.size()].load(std::memory_order_relaxed);
+    return result;
+}
+
 bool SimulantAudioProcessor::isSequencerTargetAssigned(int targetChoice) const noexcept
 { return assignedSequencerBank(targetChoice) >= 0; }
 float SimulantAudioProcessor::applySequencerFrames(int targetChoice, float baseValue,
@@ -1531,10 +1698,13 @@ float SimulantAudioProcessor::applySequencerFrames(int targetChoice, float baseV
     if (targetChoice <= 0 || targetChoice > static_cast<int>(sequencerTargetParameters.size())) return baseValue;
     auto* parameter = sequencerTargetParameters[static_cast<size_t>(targetChoice - 1)];
     if (parameter == nullptr) return baseValue;
+    const int frameChoice = simulantfx::sequencer::canonicalTargetChoice(targetChoice);
     bool assigned = false;
-    for (const auto& frame : frames) assigned = assigned || frame[static_cast<size_t>(targetChoice)].assigned;
+    for (const auto& frame : frames) assigned = assigned || frame[static_cast<size_t>(frameChoice)].assigned;
     auto& animated = sequencerAnimatedNormalised[static_cast<size_t>(targetChoice - 1)];
-    if (!assigned) { animated.store(-1.0f, std::memory_order_relaxed); return baseValue; }
+    const float envAmount = envAmounts[static_cast<size_t>(frameChoice)];
+    const bool envAssigned = envAmount != 0.0f;
+    if (!assigned && !envAssigned) { animated.store(-1.0f, std::memory_order_relaxed); return baseValue; }
     // SLICE is a continuous modulation target in duration order, not in
     // append-only choice-index order. Convert the result back to its stable ID.
     if (targetChoice == simulantfx::sequencer::transportTargetChoice(11))
@@ -1543,25 +1713,48 @@ float SimulantAudioProcessor::applySequencerFrames(int targetChoice, float baseV
         constexpr const auto& order = simulantfx::stopPerformance::sliceOrder;
         constexpr auto last = static_cast<float>(order.size()-1);
         const float base = static_cast<float>(tt::rankOfIndex(order,juce::roundToInt(baseValue)))/last;
-        const float value = simulantfx::sequencer::combineModulation(base,frames,targetChoice,0);
+        float value = simulantfx::sequencer::combineModulation(base,frames,targetChoice,0);
+        if(envAssigned) value=simulantfx::envelope::modulate(value,envBlockLevel,envAmount);
         const float actual = static_cast<float>(tt::indexAtRank(order,juce::roundToInt(value*last)));
         animated.store(parameter->convertTo0to1(actual),std::memory_order_relaxed);
         return actual;
     }
     const float base = juce::jlimit(0.0f, 1.0f, parameter->convertTo0to1(baseValue));
     const int selectorChoiceCount = sequencerSelectorChoiceCounts[static_cast<size_t>(targetChoice - 1)];
-    const float value = simulantfx::sequencer::combineModulation(base, frames, targetChoice, selectorChoiceCount);
+    float value = targetChoice == simulantfx::sequencer::bypassTargetChoice
+        ? simulantfx::sequencer::combineBypassAsPower(base, frames)
+        : simulantfx::sequencer::combineModulation(base, frames, frameChoice, selectorChoiceCount);
+    if (envAssigned)
+    {
+        if (selectorChoiceCount == 0)
+            value = simulantfx::envelope::modulate(value,envBlockLevel,envAmount);
+        else if (std::abs(envAmount)>=0.5f)
+        {
+            const bool on=(envBlockLevel>=0.5f)==(envAmount>0.0f);
+            value=(on != (targetChoice==simulantfx::sequencer::bypassTargetChoice)) ? 1.0f : 0.0f;
+        }
+    }
     const float actual = parameter->convertFrom0to1(value);
     animated.store(selectorChoiceCount > 0 ? parameter->convertTo0to1(actual) : value, std::memory_order_relaxed);
     return actual;
 }
 std::optional<float> SimulantAudioProcessor::getSequencerAnimatedNormalised(const juce::String& parameterId) const noexcept
 {
-    const int choice = simulantfx::sequencer::targetChoiceForParameter(parameterId);
-    if (choice <= 0 || choice > static_cast<int>(sequencerAnimatedNormalised.size())
-        || load(masterSequencerEnabled) < 0.5f || !isSequencerTargetAssigned(choice)) return std::nullopt;
+    return getSequencerAnimatedNormalised(simulantfx::sequencer::targetChoiceForParameter(parameterId));
+}
+
+std::optional<float> SimulantAudioProcessor::getSequencerAnimatedNormalised(int choice) const noexcept
+{
+    if (choice <= 0 || choice > static_cast<int>(sequencerAnimatedNormalised.size())) return std::nullopt;
+    // Most controls are not modulated. Avoid ownership scans for those
+    // whose audio-thread animation snapshot is already inactive.
     const float value = sequencerAnimatedNormalised[static_cast<size_t>(choice - 1)].load(std::memory_order_relaxed);
     if (!std::isfinite(value) || value < 0.0f) return std::nullopt;
+    if ((!(load(masterSequencerEnabled) >= 0.5f && isSequencerTargetAssigned(choice))
+            && !(isEnvelopeEffective() && isEnvelopeTargetAssigned(choice)))
+        || lastCallbackWasBypassed.load(std::memory_order_relaxed)) return std::nullopt;
+    const auto lastCallback = lastProcessBlockMs.load(std::memory_order_relaxed);
+    if (lastCallback == 0 || juce::Time::getMillisecondCounter() - lastCallback > 250u) return std::nullopt;
     return juce::jlimit(0.0f, 1.0f, value);
 }
 
@@ -1577,6 +1770,22 @@ bool SimulantAudioProcessor::isBusesLayoutSupported(
     for(int i=1;i<layouts.outputBuses.size();++i)
         if(!layouts.outputBuses[i].isDisabled() && layouts.outputBuses[i]!=juce::AudioChannelSet::stereo()) return false;
     return true;
+}
+
+void SimulantAudioProcessor::resetEnvelopeState() noexcept
+{
+    envDetector.reset();
+    envTriggerEdges.reset();
+    envCoefficientSettings.fill(-1000.0f);
+    envAmounts.fill(0);
+    envBlockLevel=0;
+    envWasActive=false;
+    envEffective.store(false,std::memory_order_relaxed);
+    envExternalSelected.store(load(envControls[7])>=0.5f,std::memory_order_relaxed);
+    envHistoryCounter=0;
+    envDetectedPeak=0;
+    for(auto& cell:envHistory) cell.store(0,std::memory_order_relaxed);
+    envHistoryWrite.store(0,std::memory_order_release);
 }
 
 void SimulantAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
@@ -1647,7 +1856,7 @@ void SimulantAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     resetSmoother(outputGainValue,
         juce::Decibels::decibelsToGain(load(raw.output)));
     resetSmoother(bypassValue, load(raw.bypass) >= 0.5f ? 1.0f : 0.0f);
-    bankClocks = {};
+    bankClocks = {}; midiPhrases.reset(); resetEnvelopeState();
     previousFrames = {};
     sequencerGateEnvelopes.reset();
     sequencerDisplaySteps.store(0, std::memory_order_relaxed);
@@ -1682,6 +1891,10 @@ void SimulantAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buff
     vinylDisplayWord.store(0, std::memory_order_relaxed);
     playbackActions.store(0, std::memory_order_relaxed);
     creative.cancelActions();
+    lastCallbackWasBypassed.store(true,std::memory_order_relaxed);
+    if(envWasActive) resetEnvelopeState(); else envTriggerEdges.reset();
+    bankClocks={}; midiPhrases.reset();
+    lastProcessBlockMs.store(juce::Time::getMillisecondCounter(),std::memory_order_relaxed);
     captureMidiCC(midi);
     previousFrames = {};
     sequencerDisplaySteps.store(0, std::memory_order_relaxed);
@@ -1731,13 +1944,44 @@ void SimulantAudioProcessor::processBlock(
         return;
 
     using namespace simulantfx::sequencer;
+    using dca::sequencerTrigger::Mode;
+    using dca::sequencerTrigger::isStep;
+    using dca::sequencerTrigger::isPlayed;
+    using dca::sequencerTrigger::usesEnvelope;
+    lastProcessBlockMs.store(juce::Time::getMillisecondCounter(),std::memory_order_relaxed);
+    lastCallbackWasBypassed.store(false,std::memory_order_relaxed);
+    if(pendingEnvelopeReset.exchange(false,std::memory_order_acq_rel)){resetEnvelopeState(); bankClocks={}; midiPhrases.reset(); previousFrames={};}
+    const bool midiInitiallyHeld = midiPhrases.held>0;
+    int midiRises=0, lastPhraseOffset=0, lastNoteOffset=-1, lastReleaseOffset=sampleCount;
+    for (const auto metadata : midi)
+    {
+        const auto message=metadata.getMessage();
+        const int offset=juce::jlimit(0,sampleCount-1,metadata.samplePosition);
+        if(message.isNoteOn())
+        {
+            lastNoteOffset=offset;
+            if(midiPhrases.noteOn(message.getChannel(),message.getNoteNumber()))
+            { ++midiRises; lastPhraseOffset=offset; lastReleaseOffset=sampleCount; }
+        }
+        else if(message.isNoteOff() || message.isAllNotesOff() || message.isAllSoundOff())
+        {
+            const bool wasHeld=midiPhrases.held>0;
+            if(message.isNoteOff()) midiPhrases.noteOff(message.getChannel(),message.getNoteNumber());
+            else midiPhrases.allOff(message.getChannel());
+            if(wasHeld && midiPhrases.held==0) lastReleaseOffset=offset;
+        }
+    }
+    // Detector runs after current sequencer frames: consume the previous
+    // callback's complete envelope-edge summary to avoid a modulation cycle.
+    const int envRises=envTriggerEdges.rises;
+    const bool envelopeHigh=envTriggerEdges.high;
     const bool masterEnabled = load(masterSequencerEnabled) >= 0.5f;
     const int gateMode = juce::jlimit(
         0, 3, juce::roundToInt(load(raw.sequencerGateMode)));
     const bool gateEnabled = gateMode != 3;
-    struct GateClock { bool enabled = false, once = false, running = false; double phase = 0.0, increment = 0.0; int length = 32, first = 0, last = 31; Direction direction = Direction::loop; } gateClock;
-    juce::Optional<juce::AudioPlayHead::PositionInfo> hostPosition;
-    double bpm = 120.0;
+    struct GateClock { bool enabled=false, once=false, running=false, stepped=false; double phase=0.0, increment=0.0, stepBase=0.0; int length=32, first=0, last=31, from=0, until=0; Direction direction=Direction::loop; } gateClock;
+    juce::Optional<juce::AudioPlayHead::PositionInfo> sharedHostPosition;
+    double sharedBpm=120.0;
     std::array<int, bankCount> displaySteps { -1, -1, -1 };
     // Snapshot all slot choices once per block, including disabled banks/targets.
     // Even if a host writes a structural choice directly, only one owner may modulate.
@@ -1752,6 +1996,7 @@ void SimulantAudioProcessor::processBlock(
             if (priorFrames[static_cast<size_t>(bank)][choice].assigned && owners[choice].bank != bank)
                 priorFrames[static_cast<size_t>(bank)][choice] = {};
     std::array<ModulationFrame, bankCount> frames {};
+    std::array<bool, targets.size()+1> hardTargets {};
     for (int bank = 0; bank < bankCount; ++bank)
     {
         const auto& bankRaw = bankPointers(bank);
@@ -1761,70 +2006,53 @@ void SimulantAudioProcessor::processBlock(
         const bool clockEnabled = sequenceEnabled || (bank == 0 && gateEnabled);
         if (!clockEnabled)
         {
-            clock.heldNotes = 0; clock.onceRunning = false;
+            clock.suspend();
             continue;
         }
-        const bool hostSync = load(bankRaw.sequencerHostSync) >= 0.5f;
-        const auto direction = static_cast<simulantfx::sequencer::Direction>(
-            juce::jlimit(0, 5, static_cast<int>(std::lround(
-                load(bankRaw.sequencerDirection)))));
-
-        juce::Optional<juce::AudioPlayHead::PositionInfo> bankHostPosition;
-        if (clockEnabled && hostSync
-            && direction != simulantfx::sequencer::Direction::played)
-            if (auto* playhead = getPlayHead())
-                bankHostPosition = playhead->getPosition();
-        double bankBpm = 120.0;
-        if (bankHostPosition.hasValue())
-            if (const auto hostBpm = bankHostPosition->getBpm())
-                if (std::isfinite(*hostBpm) && *hostBpm > 0.0)
-                    bankBpm = juce::jlimit(10.0, 1000.0, *hostBpm);
-
-        if (bankHostPosition.hasValue() && !hostPosition.hasValue()) { hostPosition = bankHostPosition; bpm = bankBpm; }
-
-        const bool onceMode = direction == simulantfx::sequencer::Direction::once;
-        int onceTriggerOffset = 0;
-        bool phraseTriggered = false;
-        if (! onceMode)
-            clock.onceRunning = false;
-        if (clockEnabled && onceMode)
+        const bool hostSync=load(bankRaw.sequencerHostSync)>=0.5f;
+        auto direction=static_cast<Direction>(juce::jlimit(0,5,juce::roundToInt(load(bankRaw.sequencerDirection))));
+        auto mode=static_cast<Mode>(juce::jlimit(0,4,juce::roundToInt(load(bankRaw.sequencerDirectionMode))));
+        if(direction==Direction::played)
         {
-            for (const auto metadata : midi)
-                if (metadata.getMessage().isNoteOn())
-                {
-                    phraseTriggered = true;
-                    onceTriggerOffset = juce::jlimit(0, sampleCount - 1, metadata.samplePosition);
-                }
-            if (phraseTriggered)
-            {
-                clock.onceRunning = true;
-            }
+            // Legacy host automation can still address the reserved old index.
+            direction=Direction::loop;
+            if(mode==Mode::normal) mode=Mode::played;
         }
-        if (clockEnabled && direction == simulantfx::sequencer::Direction::played)
-        {
-            for (const auto metadata : midi)
-            {
-                const auto message = metadata.getMessage();
-                if (message.isNoteOn())
-                {
-                    if (clock.heldNotes == 0)
-                        phraseTriggered = true;
-                    ++clock.heldNotes;
-                }
-                else if (message.isNoteOff())
-                    clock.heldNotes = juce::jmax(0, clock.heldNotes - 1);
-                else if (message.isAllNotesOff() || message.isAllSoundOff())
-                    clock.heldNotes = 0;
-            }
-        }
-        else
-            clock.heldNotes = 0;
+        const bool changed=clock.select(mode,static_cast<int>(direction));
+        const bool onceMode=direction==Direction::once;
+        const bool stepMode=isStep(mode);
+        const bool playedMode=isPlayed(mode);
+        const bool envMode=usesEnvelope(mode);
+        juce::Optional<juce::AudioPlayHead::PositionInfo> hostPosition;
+        if(hostSync)
+            if(auto* playhead=getPlayHead()) hostPosition=playhead->getPosition();
+        double bpm=120.0;
+        if(hostPosition.hasValue())
+            if(const auto hostBpm=hostPosition->getBpm())
+                if(std::isfinite(*hostBpm) && *hostBpm>0.0) bpm=juce::jlimit(10.0,1000.0,*hostBpm);
+        if(hostPosition.hasValue()&&!sharedHostPosition.hasValue()){sharedHostPosition=hostPosition;sharedBpm=bpm;}
+        const bool sourceHigh=envMode?envelopeHigh:midiPhrases.held>0;
+        const int rises=envMode?envRises:midiRises;
+        const int triggerOffset=envMode?0:lastPhraseOffset;
+        const bool phraseTriggered=playedMode && (rises>0 || (changed && sourceHigh));
+        const bool normalOnceTriggered=mode==Mode::normal && onceMode && lastNoteOffset>=0;
+        if(normalOnceTriggered || phraseTriggered) clock.onceRunning=true;
+        if(!onceMode) clock.onceRunning=false;
+        const auto previousTick=clock.stepTick;
+        const double previousElapsed=clock.stepElapsed;
+        if(stepMode) clock.advanceSteps(rises);
+        const bool playedDuring=sourceHigh || (!envMode && (midiInitiallyHeld || rises>0))
+            || (envMode && rises>0);
+        const bool clockRunning=stepMode ? clock.stepTick>=0
+            : playedMode ? playedDuring && (!onceMode || clock.onceRunning)
+            : !onceMode || clock.onceRunning;
+        clock.sourceHeld=sourceHigh;
 
         std::array<float, simulantfx::sequencer::stepCount> steps {};
         const bool bipolar = sequenceEnabled && load(bankRaw.sequencerBipolar) >= 0.5f;
         const bool unipolarNegative = sequenceEnabled && ! bipolar
             && load(bankRaw.sequencerUnipolarNegative) >= 0.5f;
-        const bool sequenceModulating = sequenceEnabled && (! onceMode || clock.onceRunning);
+        const bool sequenceModulating = sequenceEnabled && clockRunning;
         const auto modulatedPrevious = [this, bank, sequenceModulating, &priorFrames](int target, const std::atomic<float>* parameter)
         {
             const float base = load(parameter);
@@ -1857,28 +2085,27 @@ void SimulantAudioProcessor::processBlock(
             0, simulantfx::sequencer::rateChoiceCount - 1,
             static_cast<int>(std::lround(load(bankRaw.sequencerRate))));
         const double beatsPerStep = simulantfx::sequencer::beatsForRate(rate);
-        const double phaseIncrement = bankBpm / (
+        const double phaseIncrement = bpm / (
             60.0 * beatsPerStep * currentSampleRate);
-        if (phraseTriggered)
-            clock.freePhase = onceMode ? -static_cast<double>(onceTriggerOffset) * phaseIncrement : 0.0;
-        double clockPhaseAtBlockStart = clock.freePhase;
-        double sequencePhase = clock.freePhase
-            + 0.5 * static_cast<double>(sampleCount) * phaseIncrement;
-        if (clockEnabled && hostSync
-            && direction != simulantfx::sequencer::Direction::played && ! onceMode
-            && bankHostPosition.hasValue())
-            if (const auto ppq = bankHostPosition->getPpqPosition())
-                if (std::isfinite(*ppq))
-                {
-                    sequencePhase = *ppq / beatsPerStep;
-                    clockPhaseAtBlockStart = sequencePhase;
-                }
-        if (clockEnabled && (! onceMode || clock.onceRunning))
-            clock.freePhase += static_cast<double>(sampleCount) * phaseIncrement;
-        if (! onceMode && clock.freePhase > 1048576.0)
-            clock.freePhase = std::fmod(
-                clock.freePhase,
-                static_cast<double>(simulantfx::sequencer::stepCount * 8));
+        if(normalOnceTriggered || phraseTriggered)
+            clock.freePhase=-static_cast<double>(normalOnceTriggered?lastNoteOffset:triggerOffset)*phaseIncrement;
+        double clockPhaseAtBlockStart=clock.freePhase;
+        double sequencePhase=clock.freePhase+0.5*static_cast<double>(sampleCount)*phaseIncrement;
+        int activeFrom=0, activeUntil=sampleCount;
+        if(playedMode)
+        {
+            if(phraseTriggered) activeFrom=triggerOffset;
+            if(!envMode && !sourceHigh) activeUntil=lastReleaseOffset;
+            if(activeUntil>activeFrom)
+                sequencePhase=clock.freePhase+0.5*static_cast<double>(activeFrom+activeUntil)*phaseIncrement;
+        }
+        if(mode==Mode::normal && hostSync && !onceMode && hostPosition.hasValue())
+            if(const auto ppq=hostPosition->getPpqPosition())
+                if(std::isfinite(*ppq)){sequencePhase=*ppq/beatsPerStep; clockPhaseAtBlockStart=sequencePhase;}
+        if(clockRunning && !stepMode)
+            clock.freePhase+=static_cast<double>(playedMode?activeUntil:sampleCount)*phaseIncrement;
+        if(!onceMode && clock.freePhase>1048576.0)
+            clock.freePhase=std::fmod(clock.freePhase,static_cast<double>(stepCount*8));
 
         const int firstStep = juce::jlimit(
             1, simulantfx::sequencer::stepCount - 1,
@@ -1896,14 +2123,28 @@ void SimulantAudioProcessor::processBlock(
             simulantfx::sequencer::sequencerReleaseTargetChoice,
             bankRaw.sequencerRelease));
         const int onceLength = lastStep - firstStep + 1;
-        const bool onceBlockRunning = onceMode && clock.onceRunning;
-        const bool sequenceActive = sequenceEnabled && (! onceMode ||
-            (onceBlockRunning && simulantfx::sequencer::oncePhaseActive(sequencePhase, onceLength)));
-        if (onceBlockRunning && clock.freePhase >= onceLength)
-            clock.onceRunning = false;
-        float canonical = onceMode ? 0.5f : 1.0f;
-        if (sequenceActive)
-            canonical = simulantfx::sequencer::evaluate(steps, sequencePhase, firstStep, lastStep, direction, attack, release);
+        double stepBase=0.0;
+        if(stepMode && clock.stepTick>=0)
+        {
+            const int cycle=direction==Direction::bounce?2*(onceLength-1):direction==Direction::random?8*onceLength:onceLength;
+            clock.constrainStep(onceLength,cycle,onceMode);
+            const bool finishedOnce=onceMode && previousTick>=onceLength-1;
+            if(finishedOnce) clock.stepElapsed=previousElapsed;
+            stepBase=static_cast<double>(clock.stepTick);
+            sequencePhase=stepBase;
+            if(rises>0 && !finishedOnce) activeFrom=triggerOffset;
+            clockPhaseAtBlockStart=stepBase+clock.stepElapsed-static_cast<double>(activeFrom)*phaseIncrement;
+            clock.stepElapsed=(std::min)(0.999999,clock.stepElapsed+static_cast<double>(sampleCount-activeFrom)*phaseIncrement);
+        }
+        const bool onceBlockRunning=onceMode && clock.onceRunning;
+        const bool inRange=!onceMode || stepMode || (onceBlockRunning && oncePhaseActive(sequencePhase,onceLength));
+        const bool sequenceActive=sequenceEnabled && clockRunning && inRange && activeUntil>activeFrom;
+        if(onceBlockRunning && !stepMode && clock.freePhase>=onceLength) clock.onceRunning=false;
+        if(playedMode && !sourceHigh) clock.onceRunning=false;
+        float canonical=onceMode?0.5f:1.0f;
+        if(sequenceActive)
+            canonical=simulantfx::sequencer::evaluate(steps,sequencePhase,firstStep,lastStep,direction,
+                stepMode?0.0f:attack,stepMode?0.0f:release);
         auto& frame = frames[static_cast<size_t>(bank)];
         if (sequenceActive)
             for (size_t slot = 0; slot < bankRaw.sequencerTargets.size(); ++slot)
@@ -1917,19 +2158,19 @@ void SimulantAudioProcessor::processBlock(
                 float value = canonical;
                 const float phase = load(bankRaw.sequencerTargetPhase[slot]);
                 if (phase > 0.0f && phase < 1.0f)
-                    value = simulantfx::sequencer::evaluate(steps, simulantfx::sequencer::phaseWithTargetOffset(sequencePhase, onceLength, direction, phase), firstStep, lastStep, direction, attack, release);
+                    value = simulantfx::sequencer::evaluate(steps, simulantfx::sequencer::phaseWithTargetOffset(sequencePhase, onceLength, direction, phase), firstStep, lastStep, direction, stepMode?0.0f:attack, stepMode?0.0f:release);
                 destination = { value, load(bankRaw.sequencerTargetDepth[slot]), true, bipolar, unipolarNegative };
+                hardTargets[static_cast<size_t>(choice)] = hardStepModulation(destination, stepMode, attack, release);
             }
         // Display every bank at the final sample, like Gate, independently of
         // the block-rate modulation evaluation. Each bank retains its own clock.
-        const double displayPhase = clockPhaseAtBlockStart
-            + static_cast<double>(sampleCount - 1) * phaseIncrement;
-        displaySteps[static_cast<size_t>(bank)] = sequenceEnabled && (! onceMode || (onceBlockRunning
-            && simulantfx::sequencer::oncePhaseActive(displayPhase, onceLength)))
-            ? firstStep + simulantfx::sequencer::positionForPhase(displayPhase, onceLength, direction).current
-            : -1;
-        if (bank == 0)
-            gateClock = { gateEnabled, onceMode, onceBlockRunning, clockPhaseAtBlockStart, phaseIncrement, onceLength, firstStep, lastStep, direction };
+        const double displayPhase=stepMode?stepBase:clockPhaseAtBlockStart+static_cast<double>(sampleCount-1)*phaseIncrement;
+        const bool displayActive=sequenceEnabled && clockRunning && (!playedMode || sourceHigh)
+            && (!onceMode || stepMode || oncePhaseActive(displayPhase,onceLength));
+        displaySteps[static_cast<size_t>(bank)]=displayActive?firstStep+simulantfx::sequencer::positionForPhase(displayPhase,onceLength,direction).current:-1;
+        if(bank==0)
+            gateClock={gateEnabled,onceMode&&!stepMode,clockRunning,stepMode,clockPhaseAtBlockStart,phaseIncrement,stepBase,
+                onceLength,firstStep,lastStep,activeFrom,activeUntil,direction};
     }
     previousFrames = frames;
     for (size_t target = 1; target <= sequencerAnimatedNormalised.size(); ++target)
@@ -1940,13 +2181,83 @@ void SimulantAudioProcessor::processBlock(
     }
     const auto sequenced = [this, &frames](int target, const std::atomic<float>* parameter)
     { return applySequencerFrames(target, load(parameter), frames); };
-    mixValue.setTargetValue(juce::jlimit(
-        0.0f, 1.0f, sequenced(simulantfx::sequencer::mixTargetChoice,
-            raw.mix) * 0.01f));
-    outputGainValue.setTargetValue(juce::Decibels::decibelsToGain(
-        sequenced(simulantfx::sequencer::outputTargetChoice, raw.output)));
-    bypassValue.setTargetValue(load(raw.bypass) >= 0.5f ? 1.0f : 0.0f);
+    // Evaluate envelope controls AFTER the sequencer, then scan only the
+    // chosen input bus before writing any output. Never feed ENV back to
+    // sequencer or ENV controls. Effect destinations combine in that order.
+    envAmounts.fill(0.0f);
+    envTriggerEdges.beginBlock();
+    const bool envOn=sequenced(envEnabledTargetChoice,envControls[6])>=0.5f;
+    const bool external=sequenced(envExternalTargetChoice,envControls[7])>=0.5f;
+    const bool sideAvailable=getBusCount(true)>1 && getChannelCountOfBus(true,1)>0;
+    envExternalAvailable.store(sideAvailable,std::memory_order_relaxed);
+    envExternalSelected.store(external,std::memory_order_relaxed);
+    const bool envActive=envOn && (!external || sideAvailable);
+    envEffective.store(envActive,std::memory_order_relaxed);
+    const float sens=sequenced(envSensitivityTargetChoice,envControls[0]);
+    const float att=sequenced(envAttackTargetChoice,envControls[1]);
+    const float rel=sequenced(envReleaseTargetChoice,envControls[2]);
+    const float hp=sequenced(envHPTargetChoice,envControls[3]);
+    const float lp=sequenced(envLPTargetChoice,envControls[4]);
+    const float depth=sequenced(envDepthTargetChoice,envControls[5])*0.01f;
+    if (envActive)
+    {
+        if (!envWasActive || external!=envLastExternal) { envDetector.reset(); envTriggerEdges.reset(); envDetectedPeak=0; envHistoryCounter=0; }
+        if (sens != envCoefficientSettings[0]) envGain = juce::Decibels::decibelsToGain(sens);
+        if (att != envCoefficientSettings[1]) envAttackCoefficient = simulantfx::envelope::timeCoefficient(att,currentSampleRate);
+        if (rel != envCoefficientSettings[2]) envReleaseCoefficient = simulantfx::envelope::timeCoefficient(rel,currentSampleRate);
+        if (hp != envCoefficientSettings[3]) envHPCoefficient = onePoleCoefficient(hp,currentSampleRate);
+        if (lp != envCoefficientSettings[4]) envLPCoefficient = onePoleCoefficient(lp,currentSampleRate);
+        envCoefficientSettings = { sens, att, rel, hp, lp };
+        const bool highPass = hp > 20, lowPass = lp < 20000;
+        const auto input=getBusBuffer(buffer,true,external?1:0);
+        const auto* inL=input.getReadPointer(0);
+        const auto* inR=input.getNumChannels()>1?input.getReadPointer(1):inL;
+        const unsigned graphPeriod=static_cast<unsigned>(juce::jmax(1.0,currentSampleRate/100.0));
+        for(int sample=0;sample<sampleCount;++sample)
+        {
+            float detected=0;
+            envBlockLevel=envDetector.step(inL[sample], inR[sample], envHPCoefficient, envLPCoefficient,
+                highPass, lowPass, envGain, envAttackCoefficient, envReleaseCoefficient, detected);
+            envTriggerEdges.observe(envBlockLevel);
+            envDetectedPeak=juce::jmax(envDetectedPeak,detected);
+            if (++envHistoryCounter>=graphPeriod)
+            {
+                envHistoryCounter=0;
+                const auto write=envHistoryWrite.load(std::memory_order_relaxed);
+                envHistory[write % envHistory.size()].store(simulantfx::envelope::pack(envDetectedPeak,envBlockLevel),std::memory_order_relaxed);
+                envHistoryWrite.store((write+1)%static_cast<unsigned>(envHistory.size()),std::memory_order_release);
+                envDetectedPeak=0;
+            }
+        }
+        std::array<bool,simulantfx::sequencer::targets.size()+1> envOwned {};
+        for (size_t slot=0;slot<envChoices.size();++slot)
+        {
+            const int choice=juce::roundToInt(load(envChoices[slot]));
+            if (!isEnvelopeDestination(choice) || load(envEnabledSlots[slot])<0.5f) continue;
+            const auto key=static_cast<size_t>(canonicalTargetChoice(choice));
+            if (!envOwned[key]) { envOwned[key]=true; envAmounts[key]=depth*(2.0f*load(envDepths[slot])-1.0f); }
+        }
+    }
+    else
+    {
+        envBlockLevel=0;
+        envTriggerEdges.reset();
+        if (envWasActive)
+        {
+            envDetector.reset();
+            for (auto& cell:envHistory) cell.store(0,std::memory_order_relaxed);
+        }
+    }
+    envWasActive=envActive;
+    envLastExternal=external;
 
+    const auto hard = [&hardTargets](int choice) noexcept
+    { return hardTargets[static_cast<size_t>(canonicalTargetChoice(choice))]; };
+    setModulatedTarget(mixValue,juce::jlimit(0.0f,1.0f,sequenced(mixTargetChoice,raw.mix)*0.01f),hard(mixTargetChoice));
+    setModulatedTarget(outputGainValue,juce::Decibels::decibelsToGain(sequenced(outputTargetChoice,raw.output)),hard(outputTargetChoice));
+    setModulatedTarget(bypassValue,sequenced(bypassTargetChoice,raw.bypass)>=0.5f?1.0f:0.0f,hard(bypassTargetChoice));
+    const auto hostPosition=sharedHostPosition;
+    const double bpm=sharedBpm;
     std::array<simulantfx::sequencer::GateStepMode,
                simulantfx::sequencer::stepCount> gateSteps {};
     if (gateEnabled)
@@ -1962,28 +2273,37 @@ void SimulantAudioProcessor::processBlock(
         raw.sequencerGateLongLength));
     const bool gateProcessing = gateEnabled || !sequencerGateEnvelopes.open();
     const double gateAttack = gateProcessing ? simulantfx::sequencer::gateSmoothingCoefficient(
-        juce::jlimit(1.0f, 100.0f, sequenced(simulantfx::sequencer::sequencerGateAttackTargetChoice,
+        juce::jlimit(0.0f, 100.0f, sequenced(simulantfx::sequencer::sequencerGateAttackTargetChoice,
             raw.sequencerGateAttack)), currentSampleRate) : 0.0f;
     const double gateRelease = gateProcessing ? simulantfx::sequencer::gateSmoothingCoefficient(
-        juce::jlimit(1.0f, 100.0f, sequenced(simulantfx::sequencer::sequencerGateReleaseTargetChoice,
+        juce::jlimit(0.0f, 100.0f, sequenced(simulantfx::sequencer::sequencerGateReleaseTargetChoice,
             raw.sequencerGateRelease)), currentSampleRate) : 0.0f;
     int gateActiveStep = -1;
 
+    const auto moduleEnabled=[&](simulantfx::modules::Id id)
+    {
+        const auto i=simulantfx::modules::index(id);
+        return sequenced(modulePowerTargetChoice(i),raw.moduleEnabled[i])>=0.5f;
+    };
     std::array<float, SimulantTransport::continuousControlCount> transportControls {};
     for (int i = 0; i < SimulantTransport::continuousControlCount; ++i)
         transportControls[static_cast<size_t>(i)] = sequenced(simulantfx::sequencer::transportTargetChoice(i), transport.getContinuousControl(i));
-    transport.setContinuousControls(transportControls);
-    transportFade.setTargetValue(isModuleEnabled(simulantfx::modules::Id::transport) ? 1.0f : 0.0f);
+    std::array<bool,SimulantTransport::continuousControlCount> transportHard{};
+    for(int i=0;i<SimulantTransport::continuousControlCount;++i) transportHard[static_cast<size_t>(i)]=hard(transportTargetChoice(i));
+    transport.setContinuousControls(transportControls,transportHard);
+    setModulatedTarget(transportFade,moduleEnabled(simulantfx::modules::Id::transport) ? 1.0f : 0.0f,hard(modulePowerTargetChoice(simulantfx::modules::index(simulantfx::modules::Id::transport))));
     // Set controls once per host block; inactive engines sleep after their fade.
-    const bool tapeEnabled = isModuleEnabled(simulantfx::modules::Id::tape);
-    tapeFade.setTargetValue(tapeEnabled ? 1.0f : 0.0f);
+    const bool tapeEnabled = moduleEnabled(simulantfx::modules::Id::tape);
+    setModulatedTarget(tapeFade,tapeEnabled ? 1.0f : 0.0f,hard(modulePowerTargetChoice(simulantfx::modules::index(simulantfx::modules::Id::tape))));
     if (tapeEnabled || tapeFade.isSmoothing() || tapeFade.getCurrentValue() > 0.0f)
     {
         simulantfx::tape::Controls tapeControls {};
+        std::array<bool,simulantfx::tape::count> tapeHard {};
+        for(std::size_t i=0;i<tapeHard.size();++i) tapeHard[i]=hard(tapeTargetChoice(i));
         for (std::size_t i = 0; i < tapeControls.size(); ++i)
             tapeControls[i] = sequenced(simulantfx::sequencer::tapeTargetChoice(i), raw.tapeControls[i]);
         if (!tapeAwake) tape.reset();
-        tape.setControls(tapeControls, !tapeAwake);
+        tape.setControls(tapeControls, !tapeAwake, tapeHard);
         tapeAwake = true;
     }
     else
@@ -1995,15 +2315,17 @@ void SimulantAudioProcessor::processBlock(
                 .store(-1.0f, std::memory_order_relaxed);
     }
     // Vinyl follows Tape; independently crossfade and sleep when disabled.
-    const bool vinylEnabled = isModuleEnabled(simulantfx::modules::Id::vinyl);
-    vinylFade.setTargetValue(vinylEnabled ? 1.0f : 0.0f);
+    const bool vinylEnabled = moduleEnabled(simulantfx::modules::Id::vinyl);
+    setModulatedTarget(vinylFade,vinylEnabled ? 1.0f : 0.0f,hard(modulePowerTargetChoice(simulantfx::modules::index(simulantfx::modules::Id::vinyl))));
     if (vinylEnabled || vinylFade.isSmoothing() || vinylFade.getCurrentValue() > 0.0f)
     {
         simulantfx::vinyl::Controls vinylControls {};
+        std::array<bool,simulantfx::vinyl::count> vinylHard {};
+        for(std::size_t i=0;i<vinylHard.size();++i) vinylHard[i]=hard(vinylTargetChoice(i));
         for (std::size_t i = 0; i < vinylControls.size(); ++i)
             vinylControls[i] = sequenced(simulantfx::sequencer::vinylTargetChoice(i), raw.vinylControls[i]);
         if (!vinylAwake) vinyl.reset();
-        vinyl.setControls(vinylControls, !vinylAwake);
+        vinyl.setControls(vinylControls, !vinylAwake, vinylHard);
         vinylAwake = true;
     }
     else
@@ -2015,15 +2337,17 @@ void SimulantAudioProcessor::processBlock(
                 .store(-1.0f, std::memory_order_relaxed);
     }
     // VHS follows Vinyl; independently crossfade and sleep when disabled.
-    const bool vhsEnabled = isModuleEnabled(simulantfx::modules::Id::vhs);
-    vhsFade.setTargetValue(vhsEnabled ? 1.0f : 0.0f);
+    const bool vhsEnabled = moduleEnabled(simulantfx::modules::Id::vhs);
+    setModulatedTarget(vhsFade,vhsEnabled ? 1.0f : 0.0f,hard(modulePowerTargetChoice(simulantfx::modules::index(simulantfx::modules::Id::vhs))));
     if (vhsEnabled || vhsFade.isSmoothing() || vhsFade.getCurrentValue() > 0.0f)
     {
         simulantfx::vhs::Controls vhsControls {};
+        std::array<bool,simulantfx::vhs::count> vhsHard {};
+        for(std::size_t i=0;i<vhsHard.size();++i) vhsHard[i]=hard(vhsTargetChoice(i));
         for (std::size_t i = 0; i < vhsControls.size(); ++i)
             vhsControls[i] = sequenced(simulantfx::sequencer::vhsTargetChoice(i), raw.vhsControls[i]);
         if (!vhsAwake) vhs.reset();
-        vhs.setControls(vhsControls, !vhsAwake);
+        vhs.setControls(vhsControls, !vhsAwake, vhsHard);
         vhsAwake = true;
     }
     else
@@ -2035,15 +2359,17 @@ void SimulantAudioProcessor::processBlock(
                 .store(-1.0f, std::memory_order_relaxed);
     }
     // MOTION follows VHS; independently crossfade and sleep when disabled.
-    const bool motionEnabled = isModuleEnabled(simulantfx::modules::Id::motion);
-    motionFade.setTargetValue(motionEnabled ? 1.0f : 0.0f);
+    const bool motionEnabled = moduleEnabled(simulantfx::modules::Id::motion);
+    setModulatedTarget(motionFade,motionEnabled ? 1.0f : 0.0f,hard(modulePowerTargetChoice(simulantfx::modules::index(simulantfx::modules::Id::motion))));
     if (motionEnabled || motionFade.isSmoothing() || motionFade.getCurrentValue() > 0.0f)
     {
         simulantfx::motion::Controls motionControls {};
+        std::array<bool,simulantfx::motion::count> motionHard {};
+        for(std::size_t i=0;i<motionHard.size();++i) motionHard[i]=hard(motionTargetChoice(i));
         for (std::size_t i = 0; i < motionControls.size(); ++i)
             motionControls[i] = sequenced(simulantfx::sequencer::motionTargetChoice(i), raw.motionControls[i]);
         if (!motionAwake) motion.reset();
-        motion.setControls(motionControls, !motionAwake);
+        motion.setControls(motionControls, !motionAwake, motionHard);
         motionAwake = true;
     }
     else
@@ -2055,15 +2381,17 @@ void SimulantAudioProcessor::processBlock(
                 .store(-1.0f, std::memory_order_relaxed);
     }
     // WEAR follows Motion; independently crossfade and sleep when disabled.
-    const bool wearEnabled = isModuleEnabled(simulantfx::modules::Id::wear);
-    wearFade.setTargetValue(wearEnabled ? 1.0f : 0.0f);
+    const bool wearEnabled = moduleEnabled(simulantfx::modules::Id::wear);
+    setModulatedTarget(wearFade,wearEnabled ? 1.0f : 0.0f,hard(modulePowerTargetChoice(simulantfx::modules::index(simulantfx::modules::Id::wear))));
     if (wearEnabled || wearFade.isSmoothing() || wearFade.getCurrentValue() > 0.0f)
     {
         simulantfx::wear::Controls wearControls {};
+        std::array<bool,simulantfx::wear::count> wearHard {};
+        for(std::size_t i=0;i<wearHard.size();++i) wearHard[i]=hard(wearTargetChoice(i));
         for (std::size_t i = 0; i < wearControls.size(); ++i)
             wearControls[i] = sequenced(simulantfx::sequencer::wearTargetChoice(i), raw.wearControls[i]);
         if (!wearAwake) wear.reset();
-        wear.setControls(wearControls, !wearAwake);
+        wear.setControls(wearControls, !wearAwake, wearHard);
         wearAwake = true;
     }
     else
@@ -2075,15 +2403,17 @@ void SimulantAudioProcessor::processBlock(
                 .store(-1.0f, std::memory_order_relaxed);
     }
     // NOISE follows Wear; independently crossfade and sleep when disabled.
-    const bool noiseEnabled = isModuleEnabled(simulantfx::modules::Id::noise);
-    noiseFade.setTargetValue(noiseEnabled ? 1.0f : 0.0f);
+    const bool noiseEnabled = moduleEnabled(simulantfx::modules::Id::noise);
+    setModulatedTarget(noiseFade,noiseEnabled ? 1.0f : 0.0f,hard(modulePowerTargetChoice(simulantfx::modules::index(simulantfx::modules::Id::noise))));
     if (noiseEnabled || noiseFade.isSmoothing() || noiseFade.getCurrentValue() > 0.0f)
     {
         simulantfx::noise::Controls noiseControls {};
+        std::array<bool,simulantfx::noise::count> noiseHard {};
+        for(std::size_t i=0;i<noiseHard.size();++i) noiseHard[i]=hard(noiseTargetChoice(i));
         for (std::size_t i = 0; i < noiseControls.size(); ++i)
             noiseControls[i] = sequenced(simulantfx::sequencer::noiseTargetChoice(i), raw.noiseControls[i]);
         if (!noiseAwake) noise.reset();
-        noise.setControls(noiseControls, !noiseAwake);
+        noise.setControls(noiseControls, !noiseAwake, noiseHard);
         noiseAwake = true;
     }
     else
@@ -2095,15 +2425,17 @@ void SimulantAudioProcessor::processBlock(
                 .store(-1.0f, std::memory_order_relaxed);
     }
     // DIGITAL follows Noise; independently crossfade and sleep when disabled.
-    const bool digitalEnabled = isModuleEnabled(simulantfx::modules::Id::digital);
-    digitalFade.setTargetValue(digitalEnabled ? 1.0f : 0.0f);
+    const bool digitalEnabled = moduleEnabled(simulantfx::modules::Id::digital);
+    setModulatedTarget(digitalFade,digitalEnabled ? 1.0f : 0.0f,hard(modulePowerTargetChoice(simulantfx::modules::index(simulantfx::modules::Id::digital))));
     if (digitalEnabled || digitalFade.isSmoothing() || digitalFade.getCurrentValue() > 0.0f)
     {
         simulantfx::digital::Controls digitalControls {};
+        std::array<bool,simulantfx::digital::count> digitalHard {};
+        for(std::size_t i=0;i<digitalHard.size();++i) digitalHard[i]=hard(digitalTargetChoice(i));
         for (std::size_t i = 0; i < digitalControls.size(); ++i)
             digitalControls[i] = sequenced(simulantfx::sequencer::digitalTargetChoice(i), raw.digitalControls[i]);
         if (!digitalAwake) digital.reset();
-        digital.setControls(digitalControls, !digitalAwake);
+        digital.setControls(digitalControls, !digitalAwake, digitalHard);
         digitalAwake = true;
     }
     else
@@ -2115,15 +2447,17 @@ void SimulantAudioProcessor::processBlock(
                 .store(-1.0f, std::memory_order_relaxed);
     }
     // TONE follows Digital; independently crossfade and sleep when disabled.
-    const bool toneEnabled = isModuleEnabled(simulantfx::modules::Id::tone);
-    toneFade.setTargetValue(toneEnabled ? 1.0f : 0.0f);
+    const bool toneEnabled = moduleEnabled(simulantfx::modules::Id::tone);
+    setModulatedTarget(toneFade,toneEnabled ? 1.0f : 0.0f,hard(modulePowerTargetChoice(simulantfx::modules::index(simulantfx::modules::Id::tone))));
     if (toneEnabled || toneFade.isSmoothing() || toneFade.getCurrentValue() > 0.0f)
     {
         simulantfx::tone::Controls toneControls {};
+        std::array<bool,simulantfx::tone::count> toneHard {};
+        for(std::size_t i=0;i<toneHard.size();++i) toneHard[i]=hard(toneTargetChoice(i));
         for (std::size_t i = 0; i < toneControls.size(); ++i)
             toneControls[i] = sequenced(simulantfx::sequencer::toneTargetChoice(i), raw.toneControls[i]);
         if (!toneAwake) tone.reset();
-        tone.setControls(toneControls, !toneAwake);
+        tone.setControls(toneControls, !toneAwake, toneHard);
         toneAwake = true;
     }
     else
@@ -2135,15 +2469,17 @@ void SimulantAudioProcessor::processBlock(
                 .store(-1.0f, std::memory_order_relaxed);
     }
     // DYNAMICS follows Tone; independently crossfade and sleep when disabled.
-    const bool dynamicsEnabled = isModuleEnabled(simulantfx::modules::Id::dynamics);
-    dynamicsFade.setTargetValue(dynamicsEnabled ? 1.0f : 0.0f);
+    const bool dynamicsEnabled = moduleEnabled(simulantfx::modules::Id::dynamics);
+    setModulatedTarget(dynamicsFade,dynamicsEnabled ? 1.0f : 0.0f,hard(modulePowerTargetChoice(simulantfx::modules::index(simulantfx::modules::Id::dynamics))));
     if (dynamicsEnabled || dynamicsFade.isSmoothing() || dynamicsFade.getCurrentValue() > 0.0f)
     {
         simulantfx::dynamics::Controls dynamicsControls {};
+        std::array<bool,simulantfx::dynamics::count> dynamicsHard {};
+        for(std::size_t i=0;i<dynamicsHard.size();++i) dynamicsHard[i]=hard(dynamicsTargetChoice(i));
         for (std::size_t i = 0; i < dynamicsControls.size(); ++i)
             dynamicsControls[i] = sequenced(simulantfx::sequencer::dynamicsTargetChoice(i), raw.dynamicsControls[i]);
         if (!dynamicsAwake) dynamics.reset();
-        dynamics.setControls(dynamicsControls, !dynamicsAwake);
+        dynamics.setControls(dynamicsControls, !dynamicsAwake, dynamicsHard);
         dynamicsAwake = true;
     }
     else
@@ -2154,19 +2490,21 @@ void SimulantAudioProcessor::processBlock(
             sequencerAnimatedNormalised[static_cast<std::size_t>(simulantfx::sequencer::dynamicsTargetChoice(i) - 1)]
                 .store(-1.0f, std::memory_order_relaxed);
     }
-    const bool captureDynamics = dynamicsHistory.beginBlock(dynamicsEnabled && load(raw.bypass) < 0.5f);
+    const bool captureDynamics = dynamicsHistory.beginBlock(dynamicsEnabled && bypassValue.getTargetValue() < 0.5f);
     std::array<bool,4> captureMedia {};
     for (std::size_t i=0;i<captureMedia.size();++i)
-        captureMedia[i] = mediaHistories[i].beginBlock(isModuleEnabled(simulantfx::mediaDisplay::ids[i]) && load(raw.bypass)<.5f);
-    const bool spaceEnabled = isModuleEnabled(simulantfx::modules::Id::space);
-    spaceFade.setTargetValue(spaceEnabled ? 1.0f : 0.0f);
+        captureMedia[i] = mediaHistories[i].beginBlock(moduleEnabled(simulantfx::mediaDisplay::ids[i]) && bypassValue.getTargetValue()<.5f);
+    const bool spaceEnabled = moduleEnabled(simulantfx::modules::Id::space);
+    setModulatedTarget(spaceFade,spaceEnabled ? 1.0f : 0.0f,hard(modulePowerTargetChoice(simulantfx::modules::index(simulantfx::modules::Id::space))));
     if (spaceEnabled || spaceFade.isSmoothing() || spaceFade.getCurrentValue() > 0.0f)
     {
         simulantfx::space::Controls spaceControls {};
+        std::array<bool,simulantfx::space::count> spaceHard {};
+        for(std::size_t i=0;i<spaceHard.size();++i) spaceHard[i]=hard(spaceTargetChoice(i));
         for (std::size_t i = 0; i < spaceControls.size(); ++i)
             spaceControls[i] = sequenced(simulantfx::sequencer::spaceTargetChoice(i), raw.spaceControls[i]);
         if (!spaceAwake) space.reset();
-        space.setControls(spaceControls, !spaceAwake);
+        space.setControls(spaceControls, !spaceAwake, spaceHard);
         spaceAwake = true;
     }
     else
@@ -2193,15 +2531,17 @@ void SimulantAudioProcessor::processBlock(
         }
         return effectBpm;
     };
-    const bool echoEnabled = isModuleEnabled(simulantfx::modules::Id::echo);
-    echoFade.setTargetValue(echoEnabled ? 1.0f : 0.0f);
+    const bool echoEnabled = moduleEnabled(simulantfx::modules::Id::echo);
+    setModulatedTarget(echoFade,echoEnabled ? 1.0f : 0.0f,hard(modulePowerTargetChoice(simulantfx::modules::index(simulantfx::modules::Id::echo))));
     if (echoEnabled || echoFade.isSmoothing() || echoFade.getCurrentValue() > 0.0f)
     {
         simulantfx::echo::Controls echoControls {};
+        std::array<bool,simulantfx::echo::count> echoHard {};
+        for(std::size_t i=0;i<echoHard.size();++i) echoHard[i]=hard(echoTargetChoice(i));
         for (std::size_t i = 0; i < echoControls.size(); ++i)
             echoControls[i] = sequenced(simulantfx::sequencer::echoTargetChoice(i), raw.echoControls[i]);
         if (!echoAwake) echo.reset();
-        echo.setControls(echoControls, !echoAwake, echoControls[simulantfx::echo::sync] >= .5f ? syncedEffectTempo() : bpm);
+        echo.setControls(echoControls, !echoAwake, echoControls[simulantfx::echo::sync] >= .5f ? syncedEffectTempo() : bpm, echoHard);
         echoAwake = true;
     }
     else
@@ -2213,17 +2553,19 @@ void SimulantAudioProcessor::processBlock(
                 .store(-1.0f, std::memory_order_relaxed);
     }
     // Creative playback follows the original TapeStopper and precedes Tape.
-    const bool creativeEnabled = isModuleEnabled(simulantfx::modules::Id::playback);
+    const bool creativeEnabled = moduleEnabled(simulantfx::modules::Id::playback);
     const unsigned actions = playbackActions.exchange(0, std::memory_order_relaxed);
-    creativeFade.setTargetValue(creativeEnabled ? 1.0f : 0.0f);
+    setModulatedTarget(creativeFade,creativeEnabled ? 1.0f : 0.0f,hard(modulePowerTargetChoice(simulantfx::modules::index(simulantfx::modules::Id::playback))));
     if (creativeEnabled || creativeFade.isSmoothing() || creativeFade.getCurrentValue() > 0.0f)
     {
         simulantfx::creative::Controls creativeControls {};
+        std::array<bool,simulantfx::creative::count> creativeHard {};
+        for(std::size_t i=0;i<creativeHard.size();++i) creativeHard[i]=hard(creativeTargetChoice(i));
         for (std::size_t i = 0; i < creativeControls.size(); ++i)
             creativeControls[i] = sequenced(simulantfx::sequencer::creativeTargetChoice(i), raw.creativeControls[i]);
         const double playbackBpm = creativeControls[simulantfx::creative::timing] >= .5f ? syncedEffectTempo() : bpm;
         if (!creativeAwake) creative.reset();
-        creative.setControls(creativeControls, !creativeAwake, playbackBpm);
+        creative.setControls(creativeControls, !creativeAwake, playbackBpm, creativeHard);
         // Read the host transport only for an enabled, quantised PLAYBACK action.
         bool playing = false;
         double ppq = 0.0, gridBpm = playbackBpm;
@@ -2288,14 +2630,13 @@ void SimulantAudioProcessor::processBlock(
             if (gateEnabled)
             {
                 gateActiveStep = -1;
-                if (gateClock.enabled && (! gateClock.once || (gateClock.running
-                    && simulantfx::sequencer::oncePhaseActive(gateClock.phase
-                        + static_cast<double>(offset + i) * gateClock.increment, gateClock.length))))
+                const int absoluteSample=offset+i;
+                const double rawPhase=gateClock.phase+static_cast<double>(absoluteSample)*gateClock.increment;
+                const double gatePhase=gateClock.stepped?juce::jlimit(gateClock.stepBase,gateClock.stepBase+0.999999,rawPhase):rawPhase;
+                if(gateClock.enabled && gateClock.running && absoluteSample>=gateClock.from && absoluteSample<gateClock.until
+                    && (!gateClock.once || oncePhaseActive(gatePhase,gateClock.length)))
                 {
-                    const auto position = simulantfx::sequencer::positionForPhase(
-                        gateClock.phase
-                            + static_cast<double>(offset + i) * gateClock.increment,
-                        gateClock.last - gateClock.first + 1, gateClock.direction);
+                    const auto position=positionForPhase(gatePhase,gateClock.last-gateClock.first+1,gateClock.direction);
                     gateActiveStep = gateClock.first + position.current;
                     gateTarget = simulantfx::sequencer::gateStepTarget(
                         gateSteps[static_cast<size_t>(gateActiveStep)],
@@ -2512,7 +2853,7 @@ void SimulantAudioProcessor::processBlock(
     for (int bank = 0; bank < bankCount; ++bank)
         displaySnapshot |= static_cast<std::uint32_t>(displaySteps[static_cast<size_t>(bank)] + 1) << (6 * bank);
     sequencerDisplaySteps.store(displaySnapshot, std::memory_order_relaxed);
-    vinylDisplayWord.store(vinylAwake && vinylEnabled && load(raw.bypass) < 0.5f
+    vinylDisplayWord.store(vinylAwake && vinylEnabled && sequenced(bypassTargetChoice,raw.bypass) < 0.5f
         ? simulantfx::vinyl::packDisplay(vinyl.displayState()) : 0u, std::memory_order_relaxed);
 }
 
@@ -2545,6 +2886,7 @@ void SimulantAudioProcessor::getStateInformation(juce::MemoryBlock& destination)
     transport.normaliseManualGateForSave(state);
     state.setProperty("schemaVersion", stateSchemaVersion, nullptr);
     state.setProperty("instanceZoom", getInstanceZoom(), nullptr);
+    if(const int lowerPanel=getEditorLowerPanelState();lowerPanel>=0) state.setProperty("editorLowerPanelState",lowerPanel,nullptr);
     state.setProperty("editorSelectedModule", static_cast<int>(editorSelectedModule.load()), nullptr);
     state.setProperty("transportEditorPage", transport.getEditorPageState(), nullptr);
     writeMidiMappingsToState(state);
@@ -2560,6 +2902,8 @@ void SimulantAudioProcessor::setStateInformation(const void* data, int size)
     auto state = juce::ValueTree::fromXml(*xml);
     const auto selected = static_cast<int>(state.getProperty("editorSelectedModule", 0));
     const auto page = static_cast<int>(state.getProperty("transportEditorPage", 0));
+    double lowerPanel=-1;
+    const bool validLowerPanel=dca::presetState::number(state.getProperty("editorLowerPanelState"),lowerPanel)&&lowerPanel>=0&&lowerPanel<=11&&std::floor(lowerPanel)==lowerPanel;
     if (completeCompatibleState(state, true).failed())
         return;
     if (!validateSequencerTargetState(state)) return;
@@ -2568,6 +2912,7 @@ void SimulantAudioProcessor::setStateInformation(const void* data, int size)
     setInstanceZoom(static_cast<int>(state.getProperty("instanceZoom", getInstanceZoom())));
     editorSelectedModule.store(static_cast<std::size_t>(juce::jlimit(0, static_cast<int>(simulantfx::modules::count)-1, selected)));
     transport.setEditorPageState(juce::jlimit(0,7,page));
+    if(validLowerPanel) setEditorLowerPanelState(static_cast<int>(lowerPanel));
     stripInstanceProperties(state);
     setSavedParameterState(state);
     parameters.replaceState(state);
@@ -2578,6 +2923,7 @@ void SimulantAudioProcessor::setStateInformation(const void* data, int size)
     }
     restoreRoutingState(state);
     transport.refreshManualGateAfterStateLoad();
+    pendingEnvelopeReset.store(true,std::memory_order_release);
 }
 
 juce::AudioProcessorEditor* SimulantAudioProcessor::createEditor()

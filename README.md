@@ -520,29 +520,36 @@ The three shared modulation sequencers each have 32 steps and 16 drag-and-drop t
 |---|---|
 | RATE / HOST SYNC | Independent bank timing and host tempo synchronisation. SEQ 1 also provides the Gate clock. |
 | START / END / LINK | Playback range and linked adjustment. |
-| DIRECTION | Bounce, Forward, Once, Played, Random or Reverse (alphabetical order). |
+| DIRECTION MODE | Env Played, Env Step, Normal (default), Played or Step, in alphabetical order. |
+| DIRECTION | Bounce, Forward, Once, Random or Reverse (alphabetical order). |
 | Polarity | Unipolar +, Bipolar or Unipolar -. |
-| SQ ATT / SQ REL | Smooth modulation transitions. |
+| SQ ATT / SQ REL | Smooth modulation transitions. At zero, the corresponding edge is immediate; both at zero give hard steps. |
 | DEPTH / OFFSET | Small bipolar knobs for pattern shaping and offset, with centre-origin indicators and 0% at neutral. |
 | WAVEFORM / USER | Generate a shape or load a saved sequence; scroll to step through choices. |
 | ANIMATE | Animate assigned parameter values. |
 | STEPS / GATE arrows | Rotate the selected bank’s modulation pattern or the common Gate pattern independently. |
 | Gate states | Off (closed), Short (open for 10–60% of the step), Long (open for 65–95%) or Rest (open throughout). SHORT and LONG set the respective lengths. |
 | Gate routing | Choose Off, Input, Effect or Output using the four amber radio options. Gate runs even with the SEQ master and every bank off. |
-| GT ATT / GT REL | Gate rise and fall times, 1–100 ms in 0.1 ms increments, Init 2 ms each. The two-stage envelope softens pulses and fades outgoing routes back to unity when switched or turned off. |
+| GT ATT / GT REL | Gate rise and fall times, 0–100 ms in 0.1 ms increments, Init 2 ms each; zero is an immediate edge. The two-stage envelope softens pulses and fades outgoing routes back to unity when switched or turned off. |
 | TARGETS | Each slot has its own enable, Depth and Phase (0–360°, with 360° equivalent to 0°). |
 
-Once plays the selected range on MIDI note-on, then stops modulation and releases Gate when SEQ 1 supplies its clock. Scroll a step to move its visible bar up or down in any polarity. Hover over or adjust a step to see its number and current value alongside the usual tooltip. Step and Gate editing uses the standard arrow cursor. Hold Shift before dragging or scrolling a knob, step, Depth or Phase for fine movement; discrete choices remain discrete.
+In Normal mode, Once plays the selected range on MIDI note-on, then stops modulation and releases Gate when SEQ 1 supplies its clock. Played resets the selected direction when a new MIDI phrase begins and runs while notes are held; Step advances once for each new phrase and holds its position. Overlapping notes in a chord count as one phrase. Env Played and Env Step use the envelope detector's rising edges and active state instead of MIDI. The ENV power must be on for those modes. Gate shares SEQ 1’s timing and direction mode independently of whether its modulation is enabled. Scroll a step to move its visible bar up or down in any polarity. Hover over or adjust a step to see its number and current value alongside the usual tooltip. Step and Gate editing uses the standard arrow cursor. Hold Shift before dragging or scrolling a knob, step, Depth or Phase for fine movement; discrete choices remain discrete.
 
 Negative DEPTH contracts toward neutral; positive DEPTH expands toward full magnitude without rewriting stored steps. Return DEPTH and OFFSET to zero to recover the original shape. Each target's Phase shifts its individual sampling position without modifying the original sequence.
 
 Switch and radio targets use the absolute magnitude of the sequence in all three polarity modes. The shaped step selects a discrete state before applying the individual target Depth. A two-state switch is off below 50% step magnitude and on at or above 50%, provided its individual target Depth is at least 50%; below that target Depth it keeps its saved state. Multi-choice radio groups select a legal option across the complete 0–100% magnitude range, then target Depth limits movement from the saved choice. Negative steps mirror positive ones. At 0% target Depth or with modulation disabled, the saved parameter is restored. New target assignments initialise to 100% target Depth; moving an existing assignment preserves its settings. Continuous and stepped rotary controls retain their original signed, base-relative modulation.
 
-Drag eligible parameter headings into TARGETS. Each parameter can belong to only one bank, including inactive banks; dropping an already assigned parameter in another slot offers Move or Keep. Sequence files (`.simulantseq`) store the edited bank’s steps and shared Gate settings, not target IDs. If Gate data is absent from a sequence file, the current Gate settings are retained.
+Drag eligible parameter headings, Freeze, the main power (Bypass) or the individual effect power LEDs into TARGETS. Bypass is interpreted as power on above the switch threshold without changing its stored internal bypass parameter. Each parameter can belong to only one modulation source, including inactive banks and the envelope follower; dropping an already assigned parameter in another slot offers Move or Keep. Sequence files (`.simulantseq`) store the edited bank’s steps and shared Gate settings, not target IDs. If Gate data is absent from a sequence file, the current Gate settings are retained.
 
 Inactive modulation grids and controls dim independently. Gate remains editable when Off and uses SEQ 1’s colour for its step cells only. Its timing controls in SEQ 1 remain active whenever Gate is running. The three bank colours are editable in the Theme window.
 
-Presets (`.simulantpreset`) and host states use schema 34. Schema 29, 30, 31, 32 and 33 files load with preserved parameter and target IDs, factory defaults for added fields and obsolete fields ignored. Unsupported schemas or invalid known values are rejected. Loading does not overwrite old files. Save explicitly to write the current format.
+### Envelope follower
+
+Select ENV in the lower panel to view the shared Template envelope follower; the independent power LED enables detection and modulation. INT uses the original audio input, EXT uses the host sidechain input. SENS, ATT, REL, HP, LP and DEPTH adjust detector sensitivity, response, detection band and modulation amount. The scrolling graph shows the detected envelope. Drag supported effect parameters into its 16 target slots; ownership is shared with all three sequencers. An unavailable external sidechain produces no envelope modulation or trigger. The detector supplies Env Played and Env Step events to the sequencers on the following processing block.
+
+Zero-time sequencer edges bypass the additional parameter interpolation for active hard-step targets. Effect-specific processing (for example TapeStop speed and envelope smoothing) remains intact to preserve the engine’s sound. Bipolar knobs have neutral detents only; unipolar knobs do not snap at the ends.
+
+Presets (`.simulantpreset`) and host states use schema 35. Schema 29, 30, 31, 32, 33 and 34 files load with preserved parameter and target IDs, factory defaults for missing fields and obsolete fields ignored. Legacy Played directions migrate to forward direction with Played mode. Unsupported schemas or invalid known values are rejected. Loading does not overwrite old files. Save explicitly to write the current format.
 
 ### Portable data
 
@@ -616,7 +623,7 @@ The portable binary is written to `dist\Simulant.vst3`. If the build fails, send
 
 ## Testing
 
-- Build and check that the host identifies the plugin as Simulant v1.36.8, separately from the other suite plugins.
+- Build and check that the host identifies the plugin as Simulant v1.37.1, separately from the other suite plugins.
 - Load the default patch: with all modules off, OUT at 0 dB and no modulation targets assigned and Gate Off, the mono/stereo signal should pass unchanged. Test Power and MIX/OUT.
 - Select all fourteen module panels, switch several independent LEDs on/off, and verify the states survive preset save/load and host automation. Check identical functional help over each selector and its LED. TAPE, VINYL, VHS, MOTION, WEAR, NOISE, DIGITAL, TONE, DYNAMICS, SPACE, ECHO, PLAYBACK and TAPESTOP implement audio processing; ROUTING edits the signal chain.
 - With global MIX at 100%, test TAPESTOP STOP/START, retriggers, signed playback speed, independent filter/volume, point addition/removal/curvature, local blend, character controls, Mute At, Full Speed Mute, host sync and 64-step Play pattern. Verify the nine Transport modulation targets, MIDI Learn, preset roundtrip and normal shutdown.
@@ -624,7 +631,7 @@ The portable binary is written to `dist\Simulant.vst3`. If the build fails, send
 - With TAPESTOP/TAPE off and global MIX at 100%, enable VINYL. Test each knob, RPM-linked dust/scratch periods, local blend at 0%, SKIP after at least one revolution (including Lock, RPM changes, silence and release), mono/stereo, MIDI Learn, automation, preset reload, sequencer assignment and bypass CPU. Verify PHI closes normally.
 - With other modules off and global MIX at 100%, enable VHS. Compare all FORMAT and DECK profiles, Linear/Hi-Fi and SP/LP/EP, listen to all controls, set SWITCH above zero to compare FIELD rates, test local BLEND at 0%, stereo/mono, automation, modulation, MIDI Learn, preset reload, CPU and shutdown.
 - Verify the portable `Simulant_Data` directory, preset (`.simulantpreset`) and user sequence (`.simulantseq`) save/load, parameter resets, zoom and popup behaviour.
-- Test all three 32-step banks, each with 16 target slots, Depth/Phase, Move/Keep reassignment, independent playheads, automation and MIDI Learn with the editor open/closed and in host bypass where MIDI is forwarded. Test Gate with all modulation off, all routes, ONCE, live route changes and 1/2/100 ms GT ATT/GT REL.
+- Test all three 32-step banks, each with 16 target slots, Depth/Phase, Move/Keep reassignment, independent playheads, automation and MIDI Learn with the editor open/closed and in host bypass where MIDI is forwarded. Test Gate with all modulation off, all routes, ONCE, live route changes and 0/2/100 ms GT ATT/GT REL and all five Direction Modes, including MIDI chords and ENV triggers.
 - In PHI and SAVIHost where available, open/close/reopen the editor, test multiple instances, and close the host normally. Confirm the process exits and the VST3 binary is unlocked.
 
 - Test MOTION rate/depth pairs and chorus, WEAR dropout rate/depth/length/recovery and damage, NOISE on silence and with FOLLOW enabled; verify each local blend at zero, mono/stereo, automation, MIDI Learn, modulation and normal host shutdown.
